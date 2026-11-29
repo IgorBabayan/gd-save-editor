@@ -11,6 +11,8 @@ name: Release - Windows, Linux and macOS
 # (ECDSA or RSA), for example:
 #   openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out update-signing.pem   -> UPDATE_SIGNING_KEY
 #   openssl pkey -in update-signing.pem -pubout -out update-public.pem                      -> UPDATE_PUBLIC_KEY
+# Both go to Settings -> Secrets and variables -> Actions -> "Secrets" tab -> "Repository secrets" (the public key
+# may be a repository variable instead). Environment, Dependabot and Codespaces secrets are not visible here.
 on:
   pull_request:
     types: [closed]
@@ -91,6 +93,38 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.merge_commit_sha || github.sha }}
 
+      # Fails in seconds, before any build starts, if the signing keys are missing or do not belong together.
+      - name: Check update signing keys
+        env:
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+          UPDATE_PUBLIC_KEY: ${{ secrets.UPDATE_PUBLIC_KEY || vars.UPDATE_PUBLIC_KEY }}
+        run: |
+          set -euo pipefail
+          missing=()
+          [ -n "${UPDATE_SIGNING_KEY//[[:space:]]/}" ] || missing+=("UPDATE_SIGNING_KEY")
+          [ -n "${UPDATE_PUBLIC_KEY//[[:space:]]/}" ] || missing+=("UPDATE_PUBLIC_KEY")
+          if [ ${#missing[@]} -gt 0 ]; then
+            echo "::error::Not visible to this workflow: ${missing[*]}. Add them in Settings -> Secrets and variables -> Actions, on the Secrets tab under Repository secrets, with exactly these names (Environment, Dependabot and Codespaces secrets and other names are not passed to this workflow)."
+            exit 1
+          fi
+
+          keys="$(mktemp -d)"
+          trap 'rm -rf "$keys"' EXIT
+          umask 077
+          printf '%s\n' "$UPDATE_SIGNING_KEY" > "$keys/signing.pem"
+          if grep -q -- '-----BEGIN' <<< "$UPDATE_PUBLIC_KEY"; then
+            printf '%s\n' "$UPDATE_PUBLIC_KEY" > "$keys/public.pem"
+          else
+            { echo '-----BEGIN PUBLIC KEY-----'; tr -d '[:space:]' <<< "$UPDATE_PUBLIC_KEY" | fold -w 64; echo; echo '-----END PUBLIC KEY-----'; } > "$keys/public.pem"
+          fi
+          openssl pkey -in "$keys/signing.pem" -pubout -outform DER -out "$keys/derived.der" \
+            || { echo "::error::UPDATE_SIGNING_KEY is not a PEM private key (unencrypted)."; exit 1; }
+          openssl pkey -pubin -in "$keys/public.pem" -outform DER -out "$keys/public.der" \
+            || { echo "::error::UPDATE_PUBLIC_KEY is not a PEM public key."; exit 1; }
+          cmp -s "$keys/derived.der" "$keys/public.der" \
+            || { echo "::error::UPDATE_SIGNING_KEY does not match UPDATE_PUBLIC_KEY."; exit 1; }
+          echo "Update signing keys are set and match."
+
       - name: Compute version
         id: version
         shell: pwsh
@@ -124,7 +158,7 @@ jobs:
       - name: Embed update public key
         shell: pwsh
         env:
-          UPDATE_PUBLIC_KEY: ${{ secrets.UPDATE_PUBLIC_KEY }}
+          UPDATE_PUBLIC_KEY: ${{ secrets.UPDATE_PUBLIC_KEY || vars.UPDATE_PUBLIC_KEY }}
         run: |
           if ([string]::IsNullOrWhiteSpace($env:UPDATE_PUBLIC_KEY)) {
             Write-Error "The UPDATE_PUBLIC_KEY secret is not set: the updater could not verify updates."
@@ -201,7 +235,7 @@ jobs:
       - name: Embed update public key
         shell: pwsh
         env:
-          UPDATE_PUBLIC_KEY: ${{ secrets.UPDATE_PUBLIC_KEY }}
+          UPDATE_PUBLIC_KEY: ${{ secrets.UPDATE_PUBLIC_KEY || vars.UPDATE_PUBLIC_KEY }}
         run: |
           if ([string]::IsNullOrWhiteSpace($env:UPDATE_PUBLIC_KEY)) {
             Write-Error "The UPDATE_PUBLIC_KEY secret is not set: the updater could not verify updates."
@@ -287,7 +321,7 @@ jobs:
       - name: Sign release files
         env:
           UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
-          UPDATE_PUBLIC_KEY: ${{ secrets.UPDATE_PUBLIC_KEY }}
+          UPDATE_PUBLIC_KEY: ${{ secrets.UPDATE_PUBLIC_KEY || vars.UPDATE_PUBLIC_KEY }}
         run: |
           set -euo pipefail
           if [ -z "${UPDATE_SIGNING_KEY//[[:space:]]/}" ] || [ -z "${UPDATE_PUBLIC_KEY//[[:space:]]/}" ]; then
