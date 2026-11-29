@@ -1,0 +1,2 @@
+# Signed bytes: line endings must never be converted, and patches carry them as binary.
+* binary

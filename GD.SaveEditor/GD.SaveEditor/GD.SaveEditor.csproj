@@ -25,6 +25,13 @@
     </ItemGroup>
 
     <ItemGroup>
+      <!-- Public key that verifies the update signatures. The release workflow writes it from the UPDATE_PUBLIC_KEY
+           secret before publishing; local builds have none and cannot install updates. -->
+      <EmbeddedResource Include="UpdatePublicKey.pem" LogicalName="GD.SaveEditor.UpdatePublicKey.pem" Condition="Exists('UpdatePublicKey.pem')" />
+      <InternalsVisibleTo Include="GD.SaveEditor.Tests" />
+    </ItemGroup>
+
+    <ItemGroup>
       <PackageReference Include="Avalonia" Version="12.1.3" />
       <PackageReference Include="Avalonia.Desktop" Version="12.1.3" />
       <PackageReference Include="Avalonia.Themes.Fluent" Version="12.1.3" />

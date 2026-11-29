@@ -35,6 +35,9 @@ public sealed class GitHubUpdateService : IUpdateService, IDisposable
 
     private readonly HttpClient _http;
 
+    /// <summary>Loaded on the first download only, so start-up does not pay for it.</summary>
+    private readonly Lazy<UpdateSignatureVerifier?> _verifier = new(UpdateSignatureVerifier.LoadEmbedded);
+
     public GitHubUpdateService()
     {
         var version = Assembly.GetEntryAssembly()?.GetName().Version ?? new Version(0, 0, 0);
@@ -87,7 +90,8 @@ public sealed class GitHubUpdateService : IUpdateService, IDisposable
             downloadUrl,
             asset.Size,
             ParseSha256(asset.Digest),
-            pageUrl);
+            pageUrl,
+            FindSignatureUrl(release.Assets!, asset.Name!));
     }
 
     public async Task<string> DownloadAsync(
@@ -96,6 +100,14 @@ public sealed class GitHubUpdateService : IUpdateService, IDisposable
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(update);
+
+        // Checked before the (large) installer download, so a release that cannot be verified fails at once.
+        var verifier = _verifier.Value ?? throw new InvalidDataException(
+            "This build has no update signing key, so updates cannot be verified. Download the new version from the release page.");
+        if (update.SignatureUrl is null)
+            throw new InvalidDataException("The release has no signature for the installer.");
+
+        var signature = await DownloadSignatureAsync(update.SignatureUrl, cancellationToken).ConfigureAwait(false);
 
         Directory.CreateDirectory(DownloadFolder);
         var targetPath = Path.Combine(DownloadFolder, update.InstallerName);
@@ -127,7 +139,7 @@ public sealed class GitHubUpdateService : IUpdateService, IDisposable
                 }
             }
 
-            await VerifyAsync(partialPath, update, cancellationToken).ConfigureAwait(false);
+            await VerifyAsync(partialPath, update, verifier, signature, cancellationToken).ConfigureAwait(false);
 
             File.Move(partialPath, targetPath, overwrite: true);
             return targetPath;
@@ -173,23 +185,69 @@ public sealed class GitHubUpdateService : IUpdateService, IDisposable
         }
     }
 
-    public void Dispose() => _http.Dispose();
+    public void Dispose()
+    {
+        _http.Dispose();
+        if (_verifier.IsValueCreated)
+            _verifier.Value?.Dispose();
+    }
 
-    private static async Task VerifyAsync(string path, UpdateInfo update, CancellationToken cancellationToken)
+    /// <summary>Checks size, the SHA-256 published by GitHub and the release signature, reading the file once.</summary>
+    private static async Task VerifyAsync(
+        string path,
+        UpdateInfo update,
+        UpdateSignatureVerifier verifier,
+        byte[] signature,
+        CancellationToken cancellationToken)
     {
         var length = new FileInfo(path).Length;
         if (update.InstallerSize > 0 && length != update.InstallerSize)
             throw new InvalidDataException(
                 $"Downloaded installer has {length} bytes, expected {update.InstallerSize}.");
 
-        if (update.InstallerSha256 is null)
-            return;
+        byte[] hash;
+        await using (var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 81920, useAsync: true))
+            hash = await SHA256.HashDataAsync(stream, cancellationToken).ConfigureAwait(false);
 
-        await using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 81920, useAsync: true);
-        var hash = Convert.ToHexStringLower(await SHA256.HashDataAsync(stream, cancellationToken).ConfigureAwait(false));
-
-        if (!string.Equals(hash, update.InstallerSha256, StringComparison.OrdinalIgnoreCase))
+        if (update.InstallerSha256 is not null
+            && !string.Equals(Convert.ToHexStringLower(hash), update.InstallerSha256, StringComparison.OrdinalIgnoreCase))
             throw new InvalidDataException("Downloaded installer failed the SHA-256 check.");
+
+        if (!verifier.Verify(hash, signature))
+            throw new InvalidDataException("Downloaded installer failed the signature check.");
+    }
+
+    /// <summary>Downloads the small <c>.sig</c> asset, refusing anything larger than a signature can be.</summary>
+    private async Task<byte[]> DownloadSignatureAsync(Uri url, CancellationToken cancellationToken)
+    {
+        using var response = await _http
+            .GetAsync(url, HttpCompletionOption.ResponseHeadersRead, cancellationToken)
+            .ConfigureAwait(false);
+        response.EnsureSuccessStatusCode();
+
+        if (response.Content.Headers.ContentLength > UpdateSignatureVerifier.MaxSignatureBytes)
+            throw new InvalidDataException("The installer signature is too large.");
+
+        await using var source = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
+        var buffer = new byte[UpdateSignatureVerifier.MaxSignatureBytes + 1];
+        var total = 0;
+        int read;
+        while (total < buffer.Length
+               && (read = await source.ReadAsync(buffer.AsMemory(total), cancellationToken).ConfigureAwait(false)) > 0)
+            total += read;
+
+        if (total == 0 || total > UpdateSignatureVerifier.MaxSignatureBytes)
+            throw new InvalidDataException("The installer signature has an invalid size.");
+
+        return buffer[..total];
+    }
+
+    /// <summary>The release workflow publishes <c>&lt;file&gt;.sig</c> next to every file.</summary>
+    internal static Uri? FindSignatureUrl(IEnumerable<AssetDto> assets, string installerName)
+    {
+        var name = installerName + UpdateSignatureVerifier.SignatureExtension;
+        var asset = assets.FirstOrDefault(a => string.Equals(a.Name, name, StringComparison.OrdinalIgnoreCase));
+        return asset is not null && Uri.TryCreate(asset.BrowserDownloadUrl, UriKind.Absolute, out var url) ? url : null;
     }
 
     private static AssetDto? SelectInstaller(IReadOnlyList<AssetDto>? assets)
@@ -257,7 +315,7 @@ public sealed class GitHubUpdateService : IUpdateService, IDisposable
         bool Prerelease,
         IReadOnlyList<AssetDto>? Assets);
 
-    private sealed record AssetDto(
+    internal sealed record AssetDto(
         string? Name,
         string? BrowserDownloadUrl,
         long Size,
