@@ -58,12 +58,28 @@ public sealed partial class ReleaseWorkflowTests
         Assert.True(sign >= 0, "The release job does not sign the files.");
         Assert.True(sign < publish, "The files are published before they are signed.");
         Assert.Contains("${{ secrets.UPDATE_SIGNING_KEY }}", release);
-        Assert.Contains("${{ secrets.UPDATE_PUBLIC_KEY }}", release);
+        Assert.Contains("${{ secrets.UPDATE_PUBLIC_KEY || vars.UPDATE_PUBLIC_KEY }}", release);
         Assert.Contains("openssl dgst -sha256 -sign", release);
         Assert.Contains("openssl dgst -sha256 -verify", release);
         Assert.Contains("\"$file.sig\"", release);
         // The .sig files are uploaded together with the builds.
         Assert.Contains("files: dist/*", release);
+    }
+
+    [Fact]
+    public void VersionJob_ChecksTheSigningKeysBeforeAnyBuild()
+    {
+        var jobs = ParseJobs(Workflow.Value);
+        var version = jobs["version"].Body;
+        var check = version.IndexOf("- name: Check update signing keys", StringComparison.Ordinal);
+
+        Assert.True(check >= 0, "The version job does not check the signing keys.");
+        Assert.True(check < version.IndexOf("- name: Compute version", StringComparison.Ordinal));
+        Assert.Contains("${{ secrets.UPDATE_SIGNING_KEY }}", version);
+        Assert.Contains("${{ secrets.UPDATE_PUBLIC_KEY || vars.UPDATE_PUBLIC_KEY }}", version);
+        Assert.Contains("cmp -s", version);
+        foreach (var build in new[] { "windows", "unix" })
+            Assert.True(DependsOn(jobs, build, "version", []), $"Job '{build}' can start before the keys are checked.");
     }
 
     [Theory]
@@ -77,7 +93,7 @@ public sealed partial class ReleaseWorkflowTests
 
         Assert.True(embed >= 0, $"Job '{job}' does not embed the update public key.");
         Assert.True(embed < publish, $"Job '{job}' embeds the update public key after publishing.");
-        Assert.Contains("${{ secrets.UPDATE_PUBLIC_KEY }}", body);
+        Assert.Contains("${{ secrets.UPDATE_PUBLIC_KEY || vars.UPDATE_PUBLIC_KEY }}", body);
         Assert.Contains("UPDATE_PUBLIC_KEY_FILE", body);
     }
 
