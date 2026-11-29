@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using GD.SaveEditor.Services.Updates;
 
 namespace GD.SaveEditor.Tests.Build;
 
@@ -90,7 +91,7 @@ public sealed partial class ReleaseWorkflowTests
         var root = Path.GetDirectoryName(Path.GetDirectoryName(Path.GetDirectoryName(FindWorkflow())))!;
         var project = File.ReadAllText(Path.Combine(root, "GD.SaveEditor", "GD.SaveEditor", "GD.SaveEditor.csproj"));
         Assert.Contains(
-            $"<EmbeddedResource Include=\"UpdatePublicKey.pem\" LogicalName=\"{global::GD.SaveEditor.Services.Updates.UpdateSignatureVerifier.EmbeddedKeyResourceName}\"",
+            $"<EmbeddedResource Include=\"UpdatePublicKey.pem\" LogicalName=\"{UpdateSignatureVerifier.EmbeddedKeyResourceName}\"",
             project);
 
         // Written by CI only; it must never be committed by accident.
