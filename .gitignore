@@ -64,3 +64,6 @@ nunit-*.xml
 # Release workflow / Inno Setup output
 publish/
 dist/
+
+# Update public key written by the release workflow from the UPDATE_PUBLIC_KEY secret
+GD.SaveEditor/GD.SaveEditor/UpdatePublicKey.pem

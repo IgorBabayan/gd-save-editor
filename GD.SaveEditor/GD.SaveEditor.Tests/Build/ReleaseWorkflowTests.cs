@@ -47,6 +47,56 @@ public sealed partial class ReleaseWorkflowTests
         Assert.True(File.Exists(Path.Combine(root, "GD.SaveEditor", "GD.SaveEditor.Tests", "GD.SaveEditor.Tests.csproj")));
     }
 
+    [Fact]
+    public void ReleaseJob_SignsEveryFileBeforePublishing()
+    {
+        var release = ParseJobs(Workflow.Value)["release"].Body;
+        var sign = release.IndexOf("- name: Sign release files", StringComparison.Ordinal);
+        var publish = release.IndexOf("softprops/action-gh-release", StringComparison.Ordinal);
+
+        Assert.True(sign >= 0, "The release job does not sign the files.");
+        Assert.True(sign < publish, "The files are published before they are signed.");
+        Assert.Contains("${{ secrets.UPDATE_SIGNING_KEY }}", release);
+        Assert.Contains("${{ secrets.UPDATE_PUBLIC_KEY }}", release);
+        Assert.Contains("openssl dgst -sha256 -sign", release);
+        Assert.Contains("openssl dgst -sha256 -verify", release);
+        Assert.Contains("\"$file.sig\"", release);
+        // The .sig files are uploaded together with the builds.
+        Assert.Contains("files: dist/*", release);
+    }
+
+    [Theory]
+    [InlineData("windows")]
+    [InlineData("unix")]
+    public void BuildJobs_EmbedTheUpdatePublicKeyBeforePublishing(string job)
+    {
+        var body = ParseJobs(Workflow.Value)[job].Body;
+        var embed = body.IndexOf("- name: Embed update public key", StringComparison.Ordinal);
+        var publish = body.IndexOf("dotnet publish", StringComparison.Ordinal);
+
+        Assert.True(embed >= 0, $"Job '{job}' does not embed the update public key.");
+        Assert.True(embed < publish, $"Job '{job}' embeds the update public key after publishing.");
+        Assert.Contains("${{ secrets.UPDATE_PUBLIC_KEY }}", body);
+        Assert.Contains("UPDATE_PUBLIC_KEY_FILE", body);
+    }
+
+    [Fact]
+    public void UpdatePublicKeyFile_IsTheOneTheProjectEmbeds()
+    {
+        var match = Regex.Match(Workflow.Value, @"(?m)^\s+UPDATE_PUBLIC_KEY_FILE:\s*(\S+)\s*$");
+        Assert.True(match.Success, "The workflow has no UPDATE_PUBLIC_KEY_FILE.");
+        Assert.Equal("GD.SaveEditor/GD.SaveEditor/UpdatePublicKey.pem", match.Groups[1].Value);
+
+        var root = Path.GetDirectoryName(Path.GetDirectoryName(Path.GetDirectoryName(FindWorkflow())))!;
+        var project = File.ReadAllText(Path.Combine(root, "GD.SaveEditor", "GD.SaveEditor", "GD.SaveEditor.csproj"));
+        Assert.Contains(
+            $"<EmbeddedResource Include=\"UpdatePublicKey.pem\" LogicalName=\"{global::GD.SaveEditor.Services.Updates.UpdateSignatureVerifier.EmbeddedKeyResourceName}\"",
+            project);
+
+        // Written by CI only; it must never be committed by accident.
+        Assert.Contains(match.Groups[1].Value, File.ReadAllText(Path.Combine(root, ".gitignore")));
+    }
+
     private static bool DependsOn(IReadOnlyDictionary<string, Job> jobs, string job, string target, HashSet<string> seen)
     {
         if (!seen.Add(job) || !jobs.TryGetValue(job, out var info))

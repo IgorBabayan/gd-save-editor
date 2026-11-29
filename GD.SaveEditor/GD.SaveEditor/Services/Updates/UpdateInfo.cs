@@ -7,13 +7,17 @@ namespace GD.SaveEditor.Services.Updates;
 /// <param name="InstallerSize">Size of the installer in bytes, or 0 if unknown.</param>
 /// <param name="InstallerSha256">Expected SHA-256 (lower-case hex) published by GitHub, if available.</param>
 /// <param name="ReleasePageUrl">Web page of the release.</param>
+/// <param name="SignatureUrl">
+/// Download URL of the installer's detached signature (<c>&lt;installer&gt;.sig</c>), or <c>null</c> if the release has none.
+/// </param>
 public sealed record UpdateInfo(
     Version Version,
     string InstallerName,
     Uri InstallerUrl,
     long InstallerSize,
     string? InstallerSha256,
-    Uri? ReleasePageUrl);
+    Uri? ReleasePageUrl,
+    Uri? SignatureUrl = null);
 
 /// <summary>Download progress report.</summary>
 /// <param name="BytesReceived">Bytes downloaded so far.</param>

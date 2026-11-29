@@ -6,6 +6,11 @@ name: Release - Windows, Linux and macOS
 # and macOS (Intel and Apple silicon .app bundles in tar.gz, which keeps the execute bits)
 # and publishes one GitHub Release (shown in the "Releases" panel of the repo page)
 # with all of them attached. The newest run is marked as "Latest".
+# Every release file is signed with the UPDATE_SIGNING_KEY secret (<file>.sig next to it), and every build embeds the
+# UPDATE_PUBLIC_KEY secret, which the updater uses to check the installer before running it. Both are PEM keys
+# (ECDSA or RSA), for example:
+#   openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out update-signing.pem   -> UPDATE_SIGNING_KEY
+#   openssl pkey -in update-signing.pem -pubout -out update-public.pem                      -> UPDATE_PUBLIC_KEY
 on:
   pull_request:
     types: [closed]
@@ -24,6 +29,8 @@ env:
   TEST_PROJECT: GD.SaveEditor/GD.SaveEditor.Tests/GD.SaveEditor.Tests.csproj
   CONFIGURATION: Release
   APP_NAME: GD.SaveEditor
+  # Written from the UPDATE_PUBLIC_KEY secret before publishing; embedded by GD.SaveEditor.csproj.
+  UPDATE_PUBLIC_KEY_FILE: GD.SaveEditor/GD.SaveEditor/UpdatePublicKey.pem
   DOTNET_NOLOGO: true
   DOTNET_CLI_TELEMETRY_OPTOUT: true
 
@@ -114,6 +121,17 @@ jobs:
         with:
           dotnet-version: 10.0.x
 
+      - name: Embed update public key
+        shell: pwsh
+        env:
+          UPDATE_PUBLIC_KEY: ${{ secrets.UPDATE_PUBLIC_KEY }}
+        run: |
+          if ([string]::IsNullOrWhiteSpace($env:UPDATE_PUBLIC_KEY)) {
+            Write-Error "The UPDATE_PUBLIC_KEY secret is not set: the updater could not verify updates."
+            exit 1
+          }
+          [IO.File]::WriteAllText($env:UPDATE_PUBLIC_KEY_FILE, $env:UPDATE_PUBLIC_KEY.Trim() + "`n")
+
       - name: Restore
         run: dotnet restore ${{ env.PROJECT }} -r ${{ env.RUNTIME }}
 
@@ -179,6 +197,17 @@ jobs:
         uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 10.0.x
+
+      - name: Embed update public key
+        shell: pwsh
+        env:
+          UPDATE_PUBLIC_KEY: ${{ secrets.UPDATE_PUBLIC_KEY }}
+        run: |
+          if ([string]::IsNullOrWhiteSpace($env:UPDATE_PUBLIC_KEY)) {
+            Write-Error "The UPDATE_PUBLIC_KEY secret is not set: the updater could not verify updates."
+            exit 1
+          }
+          [IO.File]::WriteAllText($env:UPDATE_PUBLIC_KEY_FILE, $env:UPDATE_PUBLIC_KEY.Trim() + "`n")
 
       - name: Restore
         run: dotnet restore ${{ env.PROJECT }} -r ${{ matrix.runtime }}
@@ -255,6 +284,49 @@ jobs:
           path: dist
           merge-multiple: true
 
+      - name: Sign release files
+        env:
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+          UPDATE_PUBLIC_KEY: ${{ secrets.UPDATE_PUBLIC_KEY }}
+        run: |
+          set -euo pipefail
+          if [ -z "${UPDATE_SIGNING_KEY//[[:space:]]/}" ] || [ -z "${UPDATE_PUBLIC_KEY//[[:space:]]/}" ]; then
+            echo "::error::The UPDATE_SIGNING_KEY and UPDATE_PUBLIC_KEY secrets must both be set."
+            exit 1
+          fi
+
+          keys="$(mktemp -d)"
+          trap 'rm -rf "$keys"' EXIT
+          umask 077 # the key files are readable by this user only
+          printf '%s\n' "$UPDATE_SIGNING_KEY" > "$keys/signing.pem"
+          if grep -q -- '-----BEGIN' <<< "$UPDATE_PUBLIC_KEY"; then
+            printf '%s\n' "$UPDATE_PUBLIC_KEY" > "$keys/public.pem"
+          else
+            # Base64 body only: wrap it the way the app accepts it too.
+            { echo '-----BEGIN PUBLIC KEY-----'; tr -d '[:space:]' <<< "$UPDATE_PUBLIC_KEY" | fold -w 64; echo; echo '-----END PUBLIC KEY-----'; } > "$keys/public.pem"
+          fi
+
+          # The signing key must belong to the public key embedded in the builds, or no update would install.
+          openssl pkey -in "$keys/signing.pem" -pubout -outform DER -out "$keys/derived.der" \
+            || { echo "::error::UPDATE_SIGNING_KEY is not a PEM private key (unencrypted)."; exit 1; }
+          openssl pkey -pubin -in "$keys/public.pem" -outform DER -out "$keys/public.der" \
+            || { echo "::error::UPDATE_PUBLIC_KEY is not a PEM public key."; exit 1; }
+          if ! cmp -s "$keys/derived.der" "$keys/public.der"; then
+            echo "::error::UPDATE_SIGNING_KEY does not match UPDATE_PUBLIC_KEY."
+            exit 1
+          fi
+          umask 022 # the signatures are published
+
+          shopt -s nullglob
+          files=(dist/*)
+          [ ${#files[@]} -gt 0 ] || { echo "::error::Nothing to sign in dist/."; exit 1; }
+          for file in "${files[@]}"; do
+            openssl dgst -sha256 -sign "$keys/signing.pem" -out "$file.sig" "$file"
+            openssl dgst -sha256 -verify "$keys/public.pem" -signature "$file.sig" "$file" > /dev/null
+            echo "Signed $(basename "$file")"
+          done
+          ls -l dist
+
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
@@ -266,6 +338,7 @@ jobs:
             ${{ github.event.pull_request.title }}
 
             - Windows: run the Setup .exe (updates itself from new releases).
+            - Every file has a `.sig` signature next to it; the updater installs only installers whose signature matches.
             - Linux: extract the linux-x64 tar.gz and run `GD.SaveEditor`.
             - macOS: extract the osx-arm64 (Apple silicon) or osx-x64 (Intel) tar.gz and open the app
               (first start: right-click the app, then Open, since it is not notarized).
