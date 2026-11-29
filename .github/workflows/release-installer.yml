@@ -8,7 +8,7 @@ name: Release - Windows, Linux and macOS
 # with all of them attached. The newest run is marked as "Latest".
 # Every release file is signed with the UPDATE_SIGNING_KEY secret (<file>.sig next to it), and every build embeds the
 # UPDATE_PUBLIC_KEY secret, which the updater uses to check the installer before running it. Both are PEM keys
-# (ECDSA or RSA), for example:
+# (ECDSA or RSA; PEM, or just the Base64 of the key), for example:
 #   openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out update-signing.pem   -> UPDATE_SIGNING_KEY
 #   openssl pkey -in update-signing.pem -pubout -out update-public.pem                      -> UPDATE_PUBLIC_KEY
 # Both go to Settings -> Secrets and variables -> Actions -> "Secrets" tab -> "Repository secrets" (the public key
@@ -111,14 +111,23 @@ jobs:
           keys="$(mktemp -d)"
           trap 'rm -rf "$keys"' EXIT
           umask 077
-          printf '%s\n' "$UPDATE_SIGNING_KEY" > "$keys/signing.pem"
+          # PEM, or the Base64 of the DER key (PKCS#8, SEC1 EC or PKCS#1 RSA) without the PEM lines.
+          if grep -q -- '-----BEGIN' <<< "$UPDATE_SIGNING_KEY"; then
+            printf '%s\n' "$UPDATE_SIGNING_KEY" > "$keys/signing.in"
+            signing_format=PEM
+          else
+            tr -d '[:space:]' <<< "$UPDATE_SIGNING_KEY" | base64 -d > "$keys/signing.in" 2> /dev/null \
+              || { echo "::error::UPDATE_SIGNING_KEY is neither PEM nor Base64."; exit 1; }
+            signing_format=DER
+          fi
           if grep -q -- '-----BEGIN' <<< "$UPDATE_PUBLIC_KEY"; then
             printf '%s\n' "$UPDATE_PUBLIC_KEY" > "$keys/public.pem"
           else
             { echo '-----BEGIN PUBLIC KEY-----'; tr -d '[:space:]' <<< "$UPDATE_PUBLIC_KEY" | fold -w 64; echo; echo '-----END PUBLIC KEY-----'; } > "$keys/public.pem"
           fi
-          openssl pkey -in "$keys/signing.pem" -pubout -outform DER -out "$keys/derived.der" \
-            || { echo "::error::UPDATE_SIGNING_KEY is not a PEM private key (unencrypted)."; exit 1; }
+          openssl pkey -inform "$signing_format" -in "$keys/signing.in" -out "$keys/signing.pem" 2> /dev/null \
+            || { echo "::error::UPDATE_SIGNING_KEY is not an unencrypted ECDSA or RSA private key."; exit 1; }
+          openssl pkey -in "$keys/signing.pem" -pubout -outform DER -out "$keys/derived.der"
           openssl pkey -pubin -in "$keys/public.pem" -outform DER -out "$keys/public.der" \
             || { echo "::error::UPDATE_PUBLIC_KEY is not a PEM public key."; exit 1; }
           cmp -s "$keys/derived.der" "$keys/public.der" \
@@ -332,7 +341,15 @@ jobs:
           keys="$(mktemp -d)"
           trap 'rm -rf "$keys"' EXIT
           umask 077 # the key files are readable by this user only
-          printf '%s\n' "$UPDATE_SIGNING_KEY" > "$keys/signing.pem"
+          # PEM, or the Base64 of the DER key (PKCS#8, SEC1 EC or PKCS#1 RSA) without the PEM lines.
+          if grep -q -- '-----BEGIN' <<< "$UPDATE_SIGNING_KEY"; then
+            printf '%s\n' "$UPDATE_SIGNING_KEY" > "$keys/signing.in"
+            signing_format=PEM
+          else
+            tr -d '[:space:]' <<< "$UPDATE_SIGNING_KEY" | base64 -d > "$keys/signing.in" 2> /dev/null \
+              || { echo "::error::UPDATE_SIGNING_KEY is neither PEM nor Base64."; exit 1; }
+            signing_format=DER
+          fi
           if grep -q -- '-----BEGIN' <<< "$UPDATE_PUBLIC_KEY"; then
             printf '%s\n' "$UPDATE_PUBLIC_KEY" > "$keys/public.pem"
           else
@@ -341,8 +358,9 @@ jobs:
           fi
 
           # The signing key must belong to the public key embedded in the builds, or no update would install.
-          openssl pkey -in "$keys/signing.pem" -pubout -outform DER -out "$keys/derived.der" \
-            || { echo "::error::UPDATE_SIGNING_KEY is not a PEM private key (unencrypted)."; exit 1; }
+          openssl pkey -inform "$signing_format" -in "$keys/signing.in" -out "$keys/signing.pem" 2> /dev/null \
+            || { echo "::error::UPDATE_SIGNING_KEY is not an unencrypted ECDSA or RSA private key."; exit 1; }
+          openssl pkey -in "$keys/signing.pem" -pubout -outform DER -out "$keys/derived.der"
           openssl pkey -pubin -in "$keys/public.pem" -outform DER -out "$keys/public.der" \
             || { echo "::error::UPDATE_PUBLIC_KEY is not a PEM public key."; exit 1; }
           if ! cmp -s "$keys/derived.der" "$keys/public.der"; then

@@ -83,6 +83,17 @@ public sealed partial class ReleaseWorkflowTests
     }
 
     [Theory]
+    [InlineData("version")]
+    [InlineData("release")]
+    public void SigningKey_IsAcceptedAsPemOrBase64(string job)
+    {
+        var body = ParseJobs(Workflow.Value)[job].Body;
+
+        Assert.Contains("base64 -d", body);
+        Assert.Contains("openssl pkey -inform \"$signing_format\"", body);
+    }
+
+    [Theory]
     [InlineData("windows")]
     [InlineData("unix")]
     public void BuildJobs_EmbedTheUpdatePublicKeyBeforePublishing(string job)
