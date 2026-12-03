@@ -125,6 +125,36 @@ public sealed partial class ReleaseWorkflowTests
         Assert.Contains(match.Groups[1].Value, File.ReadAllText(Path.Combine(root, ".gitignore")));
     }
 
+    /// <summary>
+    /// The first major version of each action that runs on Node.js 24. Older majors target the deprecated Node.js 20
+    /// runtime, and every job that uses them gets a build warning.
+    /// </summary>
+    private static readonly Dictionary<string, int> Node24Majors = new(StringComparer.Ordinal)
+    {
+        ["actions/checkout"] = 5,
+        ["actions/setup-dotnet"] = 5,
+        ["actions/cache"] = 5,
+        ["actions/upload-artifact"] = 6,
+        ["actions/download-artifact"] = 7,
+        ["softprops/action-gh-release"] = 3,
+    };
+
+    [Fact]
+    public void EveryAction_RunsOnNode24()
+    {
+        var uses = ActionReference().Matches(Workflow.Value);
+
+        Assert.NotEmpty(uses);
+        foreach (Match use in uses)
+        {
+            var action = use.Groups["action"].Value;
+            Assert.True(Node24Majors.TryGetValue(action, out var minimum),
+                $"'{action}' is not in the Node.js 24 list: check its runtime and add it.");
+            Assert.True(int.Parse(use.Groups["major"].Value) >= minimum,
+                $"'{use.Value.Trim()}' targets Node.js 20; use v{minimum} or later.");
+        }
+    }
+
     private static bool DependsOn(IReadOnlyDictionary<string, Job> jobs, string job, string target, HashSet<string> seen)
     {
         if (!seen.Add(job) || !jobs.TryGetValue(job, out var info))
@@ -177,4 +207,7 @@ public sealed partial class ReleaseWorkflowTests
 
     [GeneratedRegex(@"(?m)^    needs:\s*(.+)$")]
     private static partial Regex Needs();
+
+    [GeneratedRegex(@"(?m)^\s+(?:-\s+)?uses:\s*(?<action>[\w.-]+/[\w.-]+)@v(?<major>\d+)\S*\s*$")]
+    private static partial Regex ActionReference();
 }
