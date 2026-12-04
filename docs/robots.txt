@@ -1,0 +1,3 @@
+User-agent: *
+Allow: /
+Sitemap: https://igorbabayan.github.io/gd-save-editor/sitemap.xml
