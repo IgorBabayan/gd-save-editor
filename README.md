@@ -1,213 +1,128 @@
 # Grim Dawn Save Editor
 
-[![Platform: Windows](https://img.shields.io/badge/platform-Windows-0078D4?logo=windows&logoColor=white)](https://github.com/IgorBabayan/gd-save-editor)
-[![.NET 10](https://img.shields.io/badge/.NET-10-512BD4?logo=dotnet&logoColor=white)](https://dotnet.microsoft.com/)
-[![Latest release](https://img.shields.io/github/v/release/IgorBabayan/gd-save-editor?label=release)](https://github.com/IgorBabayan/gd-save-editor/releases/latest)
-[![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
+**A free, open-source, cross-platform graphical save editor for Grim Dawn offline characters. Built with C#, .NET and Avalonia UI for Windows, Linux and macOS.**
 
-A modern, visual save editor for **[Grim Dawn](https://www.grimdawn.com/)** offline characters, built with **C#, WPF, and .NET 10**.
+[![Platforms](https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20%7C%20macOS-blue)](https://github.com/IgorBabayan/gd-save-editor/releases) [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE) [![Avalonia](https://img.shields.io/badge/UI-Avalonia-purple)](https://avaloniaui.net/) [![Release](https://img.shields.io/github/v/release/IgorBabayan/gd-save-editor)](https://github.com/IgorBabayan/gd-save-editor/releases/latest)
 
-Edit character attributes, equipment, inventory, personal and shared stashes, crafting materials, waypoints, and faction reputation in a dark, game-inspired Windows interface. The UI follows the style of my [Last Epoch Save Editor](https://github.com/IgorBabayan/le-save-editor).
+[Official website](https://igorbabayan.github.io/gd-save-editor/) · [Download](https://github.com/IgorBabayan/gd-save-editor/releases/latest) · [Download via GameDock](https://github.com/IgorBabayan/game-dock) · [Report an issue](https://github.com/IgorBabayan/gd-save-editor/issues)
 
-**[Download the latest Windows release](https://github.com/IgorBabayan/gd-save-editor/releases/latest)** · **[Report an issue](https://github.com/IgorBabayan/gd-save-editor/issues)**
+Modify character stats, skill and devotion points, inventory, equipment, items, personal and shared stashes, crafting materials, rift gates and faction reputation in a visual desktop interface.
+
+![Grim Dawn character save editor](docs/screenshots/character.png)
 
 > [!IMPORTANT]
-> **Exit Grim Dawn before saving changes.** The game can overwrite externally modified saves when it exits. The editor creates timestamped backups of files it writes, but you should also keep a separate backup of your save directory, especially when using Steam Cloud.
-
-![Character editor showing equipment, attributes and inventory](docs/screenshots/character.png)
+> Close Grim Dawn before editing saves. Keep an independent backup of your character and shared storage files. Steam Cloud may overwrite changes or report synchronization conflicts.
 
 ## Features
 
-### Character editor
-
-- Browse **Softcore** and **Hardcore** characters, with an option to show only self-found (SSF) characters.
-- View the character's equipped gear, level, class, experience, base health, base energy, and devotion earned.
-- Change **name**, **sex**, and the highest **unlocked difficulty** (Normal / Elite / Ultimate).
-- Edit **Physique**, **Cunning**, **Spirit**, **Crucible tributes**, and inventory iron bits.
-- Adjust unspent **attribute**, **skill**, and **devotion** points (up to the game's 55-point devotion limit).
-- See changed values highlighted before saving; revert edits with **Esc** or the relevant undo control.
+### Character editing
+- Browse Softcore and Hardcore characters and filter self-found characters.
+- Inspect character level, class, experience, equipment, health and energy.
+- Edit identity, unlocked difficulty, attributes, iron bits, Crucible tributes and available skill, attribute and devotion points.
+- Review changes and undo unsaved edits.
 
 ### Inventory, equipment and item builder
+- Manage equipment and inventory using visual item grids and drag-and-drop.
+- Search items by category and rarity; preview icons and tooltips.
+- Create or modify items, including supported affixes, components, augments, crafting bonuses, relic bonuses, roll seeds and stack sizes.
 
-- Work with equipped items and inventory bags through visual, grid-based item slots.
-- **Drag and drop** items between cells and bags, or change and remove items from their context menu.
-- Right-click an empty inventory cell to **Build a new item**, or use a bag's **+** button to add an item to the first available space.
-- Browse and search items by **category** and **rarity**, including weapons, armor, jewelry, relics, components, augments, and consumables.
-- Preview items using their in-game icons and tooltips before applying changes.
-- Customize supported item properties such as **prefix**, **suffix**, **crafting bonus**, **component**, **augment**, **relic completion bonus**, **roll seed**, and **stack size**.
+![Grim Dawn item builder](docs/screenshots/item-builder.png)
 
-<details>
-<summary><strong>View item creation screenshots</strong></summary>
+<details><summary>Item browsing screenshots</summary>
 
-**Choose an item category**
-
-![Build a new item category menu](docs/screenshots/item-categories.png)
-
-**Search and select an item**
-
-![Item selection dialog](docs/screenshots/item-selection.png)
-
-**Full item builder**
-
-![Item builder with rarity filters and an item preview](docs/screenshots/item-builder.png)
+![Item categories](docs/screenshots/item-categories.png)
+![Item search](docs/screenshots/item-selection.png)
 
 </details>
 
-### Personal stash, shared stash and material storage
+### Stash and crafting materials
+- Edit personal storage and separate Softcore and Hardcore shared stashes.
+- Add, move, modify or remove items.
+- Adjust shared crafting material and component quantities for supported game versions.
+- Undo unsaved inventory and stash changes separately.
 
-- Edit the selected character's **personal stash** (up to eight purchased tabs).
-- Manage the **shared transfer stash** for Softcore or Hardcore characters independently.
-- Drag, add, modify, and remove items in stash grids, just like in the inventory.
-- Edit shared **Components** and **Crafting materials** in the Smuggler's material storage (Grim Dawn 1.3+).
-- Search materials and set their quantities, including materials with a current amount of zero.
-- Undo unsaved changes separately for the character's inventory and each stash.
+![Grim Dawn stash editor](docs/screenshots/stash.png)
 
-Shared stash and material storage changes affect the other characters using the same Softcore or Hardcore storage.
+### Waypoints and faction reputation
+- Unlock individual rift gates or groups of waypoints across Normal, Elite and Ultimate.
+- Edit allied faction reputation and enemy infamy, individually or using presets.
+- Discover supported expansion waypoints using local game archives.
 
-![Personal stash, shared stash and material storage](docs/screenshots/stash.png)
+![Waypoint editor](docs/screenshots/waypoints.png)
+![Faction editor](docs/screenshots/factions.png)
 
-### Waypoint editor
+### Additional tools
+- Timestamped backups when writing supported save files.
+- Game database generation for items, icons, tooltips and waypoints.
+- Notification history, theme and game/save directory settings.
+- Save with `Ctrl+S` and reload with `F5`.
 
-- Manage rift gates separately for **Normal**, **Elite**, and **Ultimate**.
-- Toggle individual waypoints or unlock an entire campaign with one click.
-- Unlock every available waypoint in the current difficulty or **all difficulties**.
-- Covers the base campaign and supported expansions: **Ashes of Malmouth**, **Forgotten Gods**, and **Fangs of Asterkarn**.
+## Download and installation
 
-> [!NOTE]
-> Waypoint availability depends on the game database and installed expansion files. The editor needs the corresponding `Levels.arc` archives from your Grim Dawn installation to discover expansion rift gates.
+### GitHub Releases
+Visit the [latest release](https://github.com/IgorBabayan/gd-save-editor/releases/latest) and choose the package for your operating system, if available. Follow the release-specific installation instructions.
 
-![Waypoints grouped by campaign and difficulty](docs/screenshots/waypoints.png)
+### GameDock
+Use [GameDock](https://github.com/IgorBabayan/game-dock), the companion launcher, to discover and install the editor where supported. See the launcher's documentation for platform availability.
 
-### Faction reputation editor
+## Supported platforms
 
-- View factions as **Allies** and **Enemies**.
-- Edit reputation/infamy values individually (from **-25,000** to **25,000**).
-- Set a faction's rank directly, or apply group actions such as **All Revered**, **All Nemesis**, or **All Tolerated**.
-- Use the **Allies Revered, enemies Nemesis** preset to update both groups at once.
+The Avalonia-based application targets Windows, Linux and macOS. Published packages and architectures may vary by release. Grim Dawn itself is a separate application; Linux and macOS players may use compatibility layers to run the game.
 
-![Faction reputation editor](docs/screenshots/factions.png)
+## Getting started
+1. Exit Grim Dawn and back up your saves.
+2. Launch the editor and configure the save folder and game installation folder if necessary.
+3. Generate the game database before editing items or waypoints.
+4. Select a character and make changes in the appropriate editor tab.
+5. Save changes, start the game and verify the results.
 
-### Additional conveniences
+## Save file locations
 
-- **Save** (`Ctrl+S`) and **Reload** (`F5`) from the title bar.
-- **Automatic timestamped backups** of modified character, shared-stash, and material-storage files.
-- **Game database generator** for item names, icons, tooltips, categories, and waypoint data.
-- **Notification center** with history retained between sessions.
-- **Settings** for theme, save directory, Grim Dawn installation directory, and update behavior.
-- **Automatic updates** for installer-based installations, with an option to disable or manually check for updates. Unpacked and development builds do not auto-update.
+Typical Windows local save directory: `%USERPROFILE%\Documents\My Games\Grim Dawn\save`.
 
-## Installation
+Steam Cloud saves may be under `Steam/userdata/<Steam user ID>/219990/remote/save`. On Linux with Proton, local Windows-style saves may be inside the game's `steamapps/compatdata/219990/pfx` prefix. Paths vary by Steam library and compatibility setup. On macOS, locate the save directory in your game environment and select it manually.
 
-### Windows installer (recommended)
+| File | Contents |
+|---|---|
+| `player.gdc` | Character, equipment, inventory and personal stash |
+| `transfer.gst` / `transfer.gsh` | Softcore / Hardcore shared stash |
+| `reagents.gst` / `reagents.gsh` | Softcore / Hardcore shared materials |
 
-1. Open **[GitHub Releases](https://github.com/IgorBabayan/gd-save-editor/releases/latest)**.
-2. Download the Windows installer from the latest release's **Assets** section.
-3. Run the installer, then open **Grim Dawn Save Editor**.
-4. Select your character in the sidebar. If necessary, set the save directory under **Settings**.
-5. Generate the **game database** using the database button in the title bar. Set your Grim Dawn installation directory in **Settings** if prompted or if some game data is missing.
+Shared storage edits affect other characters using that storage. Restore an original backup to reverse changes already written to disk.
 
-> [!TIP]
-> You only need the **.NET 10 SDK** if you want to build the application from source. The installer is the recommended way to use released builds.
+## Game database and expansions
 
-### Build from source
+The database generator reads game records and resources for item names, icons and waypoints. Supported content includes the base game, Ashes of Malmouth, Forgotten Gods and Fangs of Asterkarn where the corresponding game data and save format are supported. Expansion waypoints require local `Levels.arc` archives. Regenerate the database following game updates if records are missing or outdated.
 
-**Requirements:** Windows and the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0).
+## Build from source
 
-```powershell
+Install the [.NET SDK](https://dotnet.microsoft.com/download) matching the repository's target framework (previously .NET 10), then run:
+
+```bash
 git clone https://github.com/IgorBabayan/gd-save-editor.git
 cd gd-save-editor
 dotnet build GD.SaveEditor/GD.SaveEditor.sln
 ```
 
-The main application is a **Windows Presentation Foundation (WPF)** project, so Windows is required to run the GUI.
+Consult project files and release workflows for platform-specific packaging requirements.
 
-## How to use
+## FAQ
 
-1. **Close Grim Dawn** and make a copy of your existing save folder.
-2. Launch the editor and select a **Softcore** or **Hardcore** character.
-3. Open the **Character**, **Stash**, **Waypoints**, or **Factions** tab.
-4. Make your changes. When working with items, generate the game database first for accurate icons, item data, and dimensions.
-5. Press **`Ctrl+S`** (or click **Save**) to write the changed data.
-6. Start Grim Dawn and check the result in-game.
+**Is Grim Dawn Save Editor free?** Yes, the source code is available under the MIT license.
 
-### Save file locations
+**Can I edit items and character points?** Yes, the editor supports character attributes, available points, inventory and supported item properties.
 
-The editor's default local save path is:
+**Does it run on Linux?** The Avalonia application targets Linux as well as Windows and macOS. Check Releases for available packages.
 
-```text
-%USERPROFILE%\Documents\My Games\Grim Dawn\save\main
-```
+**Can I edit while the game is running?** No. Exit the game first to avoid it overwriting your changes.
 
-Typical local character save:
+## Feedback and related projects
 
-```text
-Documents\My Games\Grim Dawn\save\main\_CharacterName\player.gdc
-```
+Report bugs or suggest improvements on [GitHub Issues](https://github.com/IgorBabayan/gd-save-editor/issues). Include your platform, app version and game version, but do not post private save data unless needed and safe to share.
 
-With Steam Cloud enabled, your save files may instead be in a Steam userdata directory, such as:
+- [GameDock](https://github.com/IgorBabayan/game-dock) — game utility launcher.
+- [Last Epoch Save Editor](https://github.com/IgorBabayan/le-save-editor) — related save editing utility.
 
-```text
-<Steam folder>\userdata\<Steam user ID>\219990\remote\save
-```
+## License and disclaimer
 
-The active location depends on your Grim Dawn and Steam configuration. Use **Settings** to select the correct save folder if the editor doesn't show your characters.
-
-| Data | Save file |
-| --- | --- |
-| Character, equipment, inventory, personal stash | `player.gdc` |
-| Shared Softcore stash | `transfer.gst` |
-| Shared Hardcore stash | `transfer.gsh` |
-| Shared Softcore material storage | `reagents.gst` |
-| Shared Hardcore material storage | `reagents.gsh` |
-
-Shared storage files are stored in the `save` directory above the local `save\main` directory. Files written by the editor are backed up using names such as `player.gdc.<date>.bak` and `transfer.gst.<date>.bak`.
-
-> [!WARNING]
-> **Steam Cloud:** After changing local save files, Steam may report a synchronization conflict. Carefully choose the version containing your edited changes, and keep backups of the original files until you have verified the result in-game.
-
-## Game database
-
-The editor builds and maintains its local item/game database at:
-
-```text
-%APPDATA%\GD.SaveEditor\database.db
-```
-
-It uses Grim Dawn game archives to obtain item records, names, icons, and waypoint information:
-
-| Archive | Purpose |
-| --- | --- |
-| `database/database.arz` | Base-game records and items |
-| `gdx1/database/GDX1.arz` | Ashes of Malmouth data |
-| `gdx2/database/GDX2.arz` | Forgotten Gods data |
-| `gdx3/database/GDX3.arz` | Fangs of Asterkarn data |
-| `resources/Text_EN.arc` | English item names and descriptions |
-| `resources/Items.arc` | Item icons and related resources |
-| `resources/Levels.arc` and expansion `Levels.arc` archives | Campaign maps and rift gates |
-
-For supported archives, the generator first tries `grimtools.com` and falls back to files in your Grim Dawn installation when the downloaded data is not valid. **`Levels.arc` files must be read locally** from the game installation. Missing expansions are skipped.
-
-Database changes are applied incrementally using SQL migrations under:
-
-```text
-%APPDATA%\GD.SaveEditor\Migrations
-```
-
-If the relevant game records haven't changed, no new migration is created. **Regenerate the database after game updates or installing expansions** if content is missing or out of date.
-
-## Safety notes
-
-- Only edit **offline** characters and save data you own.
-- Never modify save files while a character is loaded in Grim Dawn.
-- Back up **both character and shared storage** files before making large changes.
-- Keep the game database current if an item is missing its icon or cannot be moved correctly in a grid.
-- Use the editor's undo controls to discard unsaved edits; restore a backup to undo a change that was already written to disk.
-
-## Project information
-
-- **Source code:** [IgorBabayan/gd-save-editor](https://github.com/IgorBabayan/gd-save-editor)
-- **Related project:** [Last Epoch Save Editor](https://github.com/IgorBabayan/le-save-editor)
-- **License:** [MIT](LICENSE)
-- **Issues and feedback:** [GitHub Issues](https://github.com/IgorBabayan/gd-save-editor/issues)
-
-**Disclaimer:** This is an independent fan-made utility and is not affiliated with or endorsed by **Crate Entertainment**. *Grim Dawn* and its related names, artwork, and game assets belong to their respective owners. Use the editor at your own risk.
+[MIT License](LICENSE). This independent fan-made utility is not affiliated with or endorsed by Crate Entertainment. Grim Dawn and its assets belong to their respective owners. Use only with your own offline saves and at your own risk.
