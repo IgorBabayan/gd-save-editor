@@ -117,6 +117,28 @@ public sealed partial class EquipmentSlotViewModel : ViewModelBase
     private IReadOnlyList<ItemDetailLine> _details = [];
 
     /// <summary>
+    /// <see cref="Resolve"/> for many items at once, side by side on the worker threads (icon decoding and tooltip
+    /// building are CPU bound; the providers are thread-safe). The actions keep the order of <paramref name="views"/>.
+    /// Call it from a worker thread; the first failure is thrown as itself, not wrapped.
+    /// </summary>
+    public static IReadOnlyList<Action> ResolveAll(
+        IReadOnlyList<EquipmentSlotViewModel> views, IGameItemProvider items, IGameIconProvider icons)
+    {
+        var actions = new Action[views.Count];
+        try
+        {
+            Parallel.For(0, views.Count, i => actions[i] = views[i].Resolve(items, icons));
+        }
+        catch (AggregateException ex) when (ex.InnerExceptions.Count > 0)
+        {
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(ex.InnerExceptions[0]).Throw();
+            throw;
+        }
+
+        return actions;
+    }
+
+    /// <summary>
     /// Looks the item up in the game data and builds its tooltip like the game's. Runs on a worker thread; returns an
     /// action that applies the result on the UI thread.
     /// </summary>

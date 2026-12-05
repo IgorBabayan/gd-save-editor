@@ -160,14 +160,19 @@ public sealed partial class ItemBuilderViewModel : ViewModelBase
         try
         {
             var current = _current;
-            var (catalogItems, currentParts) = await Task.Run(() =>
+            // The rows (thousands, each with its search key) are made on the worker thread too, so the UI thread only
+            // shows them.
+            var (options, currentParts) = await Task.Run(() =>
             {
                 var list = _catalog.GetItems();
+                var rows = new List<ItemOptionViewModel>(list.Count);
+                foreach (var item in list)
+                    rows.Add(new ItemOptionViewModel(item, _icons));
                 List<(ItemPartKind Kind, CatalogPart Part)> parts = current is null ? [] : ReadParts(current);
-                return (list, parts);
+                return (rows, parts);
             });
 
-            _allOptions = catalogItems.Select(i => new ItemOptionViewModel(i, _icons)).ToList();
+            _allOptions = options;
 
             if (current is not null)
             {
@@ -502,8 +507,11 @@ public sealed partial class ItemBuilderViewModel : ViewModelBase
         foreach (var slot in PartSlots)
             slot.IsPicking = slot == value;
 
-        PickerSearchText = string.Empty;
-        LoadPickerOptions();
+        // Clearing the search loads the entries itself; load them only once.
+        if (PickerSearchText.Length > 0)
+            PickerSearchText = string.Empty;
+        else
+            LoadPickerOptions();
     }
 
     partial void OnSelectedPickerOptionChanged(PartOptionViewModel? value)
@@ -552,7 +560,7 @@ public sealed partial class ItemBuilderViewModel : ViewModelBase
             return;
         }
 
-        var options = GetPickerParts(slot.Kind, selected.Item);
+        var options = GetPickerOptions(slot.Kind, selected);
         var words = SearchWords(PickerSearchText);
         var matches = options.Where(o => Matches(o.SearchKey, words)).ToList();
 
@@ -561,6 +569,29 @@ public sealed partial class ItemBuilderViewModel : ViewModelBase
 
         if (matches.Count > MaxListedParts)
             PickerLimitText = $"Showing {MaxListedParts:N0} of {matches.Count:N0}. Type in the search box to narrow the list.";
+    }
+
+    /// <summary>Entries of the open picker, made once per picker (and item / component) and then only filtered by the search.</summary>
+    private List<PartOptionViewModel>? _pickerOptions;
+
+    private (ItemPartKind Kind, ItemOptionViewModel Item, CatalogPart? Component, IReadOnlyList<CatalogPart> Rolled)? _pickerOptionsKey;
+
+    /// <summary>
+    /// The picker's entries for <paramref name="kind"/>; typing in the search box reuses them instead of making an entry
+    /// (and its search key) for every affix of the database on each key press.
+    /// </summary>
+    private List<PartOptionViewModel> GetPickerOptions(ItemPartKind kind, ItemOptionViewModel selected)
+    {
+        var component = ComponentSlot.Part;
+        if (_pickerOptions is null || _pickerOptionsKey is not { } cached
+            || cached.Kind != kind || !ReferenceEquals(cached.Item, selected)
+            || !Equals(cached.Component, component) || !ReferenceEquals(cached.Rolled, _rolledBonuses))
+        {
+            _pickerOptions = GetPickerParts(kind, selected.Item);
+            _pickerOptionsKey = (kind, selected, component, _rolledBonuses);
+        }
+
+        return _pickerOptions;
     }
 
     /// <summary>

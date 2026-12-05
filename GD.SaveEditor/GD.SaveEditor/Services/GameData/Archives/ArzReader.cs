@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Buffers.Binary;
 using System.IO;
 using System.Text;
@@ -152,14 +153,28 @@ public static class ArzReader
         if (dataOffset < 0 || compressedSize < 0 || decompressedSize < 0 || start + compressedSize > data.Length)
             throw new InvalidDataException($"Record {recordName} points outside the database file.");
 
-        var decompressed = new byte[decompressedSize];
-        var decoded = LZ4Codec.Decode(data.AsSpan((int)start, compressedSize), decompressed);
-        if (decoded != decompressedSize)
-            throw new InvalidDataException($"Record {recordName} could not be decompressed.");
+        // The decompressed bytes are only needed while the fields are read: one pooled buffer serves every record
+        // instead of a new array per record (tens of thousands of them per database).
+        var decompressed = ArrayPool<byte>.Shared.Rent(decompressedSize);
+        try
+        {
+            var decoded = LZ4Codec.Decode(data.AsSpan((int)start, compressedSize), decompressed.AsSpan(0, decompressedSize));
+            if (decoded != decompressedSize)
+                throw new InvalidDataException($"Record {recordName} could not be decompressed.");
 
+            return ReadFieldList(decompressed, decompressedSize, strings);
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(decompressed);
+        }
+    }
+
+    private static List<ArzField> ReadFieldList(byte[] decompressed, int length, List<string> strings)
+    {
         var fields = new List<ArzField>();
-        var reader = new SpanReader(decompressed, 0);
-        while (reader.Position + 8 <= decompressed.Length)
+        var reader = new SpanReader(decompressed, 0, length);
+        while (reader.Position + 8 <= length)
         {
             var type = (ArzValueType)reader.ReadInt16();
             var count = reader.ReadUInt16();
@@ -201,8 +216,12 @@ public static class ArzReader
             : throw new InvalidDataException($"String index {index} is outside the string table.");
 
     /// <summary>Little-endian reader over a byte array.</summary>
-    private struct SpanReader(byte[] data, long position)
+    private struct SpanReader(byte[] data, long position, int length)
     {
+        public SpanReader(byte[] data, long position) : this(data, position, data.Length)
+        {
+        }
+
         public long Position { get; private set; } = position;
 
         public short ReadInt16() => BinaryPrimitives.ReadInt16LittleEndian(Take(2));
@@ -225,7 +244,7 @@ public static class ArzReader
 
         private ReadOnlySpan<byte> Take(int count)
         {
-            if (Position + count > data.Length)
+            if (count < 0 || Position + count > length)
                 throw new InvalidDataException("Unexpected end of the database file.");
             var span = data.AsSpan((int)Position, count);
             Position += count;

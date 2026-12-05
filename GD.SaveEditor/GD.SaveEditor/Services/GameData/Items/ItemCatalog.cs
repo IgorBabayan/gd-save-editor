@@ -100,6 +100,12 @@ public sealed partial class ItemCatalog(IGameItemProvider items) : IItemCatalog
     private Dictionary<string, CatalogItem>? _itemsByPath;
     private readonly Dictionary<ItemPartKind, IReadOnlyList<CatalogPart>> _parts = [];
 
+    /// <summary>Completion bonuses by the record that rolls them (the builder asks again on every selection and search).</summary>
+    private readonly Dictionary<string, IReadOnlyList<CatalogPart>> _completionBonuses = new(StringComparer.OrdinalIgnoreCase);
+
+    private Dictionary<string, CatalogPart>? _completionBonusIndex;
+    private IReadOnlyList<CatalogPart>? _completionBonusIndexSource;
+
     public bool IsAvailable => File.Exists(GameDataPaths.DatabaseFile);
 
     public IReadOnlyList<CatalogItem> GetItems()
@@ -142,13 +148,55 @@ public sealed partial class ItemCatalog(IGameItemProvider items) : IItemCatalog
 
     public IReadOnlyList<CatalogPart> GetCompletionBonuses(string recordPath)
     {
+        var key = recordPath.Replace('\\', '/');
+        lock (_lock)
+        {
+            EnsureCurrent();
+            if (_completionBonuses.TryGetValue(key, out var cached))
+                return cached;
+        }
+
+        // Read outside the lock (database lookups); a second reader of the same record only does the same work again.
+        var bonuses = ReadCompletionBonuses(key);
+        lock (_lock)
+        {
+            EnsureCurrent();
+            _completionBonuses[key] = bonuses;
+        }
+
+        return bonuses;
+    }
+
+    /// <summary>The completion bonus parts by record path, built once with the parts (the picker asks on every change).</summary>
+    private Dictionary<string, CatalogPart> GetCompletionBonusIndex()
+    {
+        var parts = GetParts(ItemPartKind.CompletionBonus);
+        lock (_lock)
+        {
+            if (_completionBonusIndex is null || !ReferenceEquals(_completionBonusIndexSource, parts))
+            {
+                var index = new Dictionary<string, CatalogPart>(parts.Count, StringComparer.OrdinalIgnoreCase);
+                foreach (var part in parts)
+                    index.TryAdd(part.RecordPath, part);
+                _completionBonusIndex = index;
+                _completionBonusIndexSource = parts;
+            }
+
+            return _completionBonusIndex;
+        }
+    }
+
+    private IReadOnlyList<CatalogPart> ReadCompletionBonuses(string recordPath)
+    {
         if (items.GetItem(recordPath) is not { } item
             || ItemStatBlock.GetString(item.Fields, "bonusTableName") is not { Length: > 0 } tablePath
             || items.GetItem(tablePath) is not { Fields.ValueKind: JsonValueKind.Object } table)
             return [];
 
-        var known = GetParts(ItemPartKind.CompletionBonus).ToDictionary(p => p.RecordPath, StringComparer.OrdinalIgnoreCase);
+        var known = GetCompletionBonusIndex();
         var bonuses = new List<CatalogPart>();
+        // A record a table lists more than once is offered once.
+        var listed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var field in table.Fields.EnumerateObject())
         {
             if (!RandomizerNameRegex().IsMatch(field.Name))
@@ -157,9 +205,12 @@ public sealed partial class ItemCatalog(IGameItemProvider items) : IItemCatalog
             foreach (var path in Strings(field.Value))
             {
                 var normalized = path.Replace('\\', '/');
-                if (known.TryGetValue(normalized, out var part) && !bonuses.Contains(part))
+                if (!listed.Add(normalized))
+                    continue;
+
+                if (known.TryGetValue(normalized, out var part))
                     bonuses.Add(part);
-                else if (!known.ContainsKey(normalized) && items.GetItem(normalized) is { } record)
+                else if (items.GetItem(normalized) is { } record)
                     bonuses.Add(ToPart(normalized, ItemPartKind.CompletionBonus, record.Name, record.Rarity, record.LevelRequirement ?? 0, record.Fields));
             }
         }
@@ -178,6 +229,9 @@ public sealed partial class ItemCatalog(IGameItemProvider items) : IItemCatalog
         _items = null;
         _itemsByPath = null;
         _parts.Clear();
+        _completionBonuses.Clear();
+        _completionBonusIndex = null;
+        _completionBonusIndexSource = null;
     }
 
     #region Items
