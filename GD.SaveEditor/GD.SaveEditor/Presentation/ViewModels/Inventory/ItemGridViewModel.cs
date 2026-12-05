@@ -335,7 +335,7 @@ public abstract partial class ItemGridViewModel : ViewModelBase
         IsLoading = true;
         try
         {
-            var apply = await Task.Run(() => items.Select(i => i.Resolve(_items, _icons)).ToList());
+            var apply = await Task.Run(() => EquipmentSlotViewModel.ResolveAll(items, _items, _icons));
             foreach (var action in apply)
                 action();
         }

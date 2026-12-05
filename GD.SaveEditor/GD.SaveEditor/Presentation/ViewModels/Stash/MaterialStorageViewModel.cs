@@ -29,6 +29,7 @@ public sealed partial class MaterialViewModel : ViewModelBase
         IsEditable = isEditable;
         Item = new EquipmentSlotViewModel(SaveItem.Create(recordPath, 0), "Material");
         _amountText = Format(amount);
+        Amount = Parse(_amountText);
     }
 
     public string RecordPath { get; }
@@ -48,12 +49,20 @@ public sealed partial class MaterialViewModel : ViewModelBase
     [NotifyPropertyChangedFor(nameof(Amount), nameof(IsChanged), nameof(HasError), nameof(ToolTipText))]
     private string _amountText;
 
-    /// <summary>The typed amount; <c>null</c> when it is not a number from 0 to <see cref="MaterialStorage.MaxAmount"/>.</summary>
-    public int? Amount =>
-        int.TryParse(AmountText.Replace(",", "").Replace(" ", "").Replace(" ", ""), NumberStyles.None, CultureInfo.InvariantCulture, out var value)
+    /// <summary>
+    /// The typed amount; <c>null</c> when it is not a number from 0 to <see cref="MaterialStorage.MaxAmount"/>. Parsed
+    /// once per change of the text: the storage asks every material for it on each change.
+    /// </summary>
+    public int? Amount { get; private set; }
+
+    partial void OnAmountTextChanged(string value) => Amount = Parse(value);
+
+    /// <summary>A whole number from 0 to <see cref="MaterialStorage.MaxAmount"/> (group separators allowed); empty is 0.</summary>
+    internal static int? Parse(string text) =>
+        int.TryParse(text.Replace(",", "").Replace(" ", "").Replace("\u00A0", ""), NumberStyles.None, CultureInfo.InvariantCulture, out var value)
         && value <= MaterialStorage.MaxAmount
             ? value
-            : string.IsNullOrWhiteSpace(AmountText) ? 0 : null;
+            : string.IsNullOrWhiteSpace(text) ? 0 : null;
 
     public bool HasError => Amount is null;
 
@@ -137,7 +146,10 @@ public sealed partial class MaterialStorageViewModel : ViewModelBase, ISharedSta
     /// <summary>The database was not generated: only the materials the file lists are shown, without icons.</summary>
     public bool IsDatabaseMissing => !_catalog.IsAvailable;
 
-    public bool HasChanges => AllMaterials.Any(m => m.IsChanged || m.HasError);
+    /// <summary>Kept up to date as amounts are typed, so a key press does not make every listener scan all materials.</summary>
+    public bool HasChanges => _hasChanges;
+
+    private bool _hasChanges;
 
     /// <summary>Amounts to write by record path; <c>null</c> when nothing changed. An invalid amount is not written.</summary>
     public IReadOnlyDictionary<string, int>? ChangedAmounts
@@ -150,7 +162,9 @@ public sealed partial class MaterialStorageViewModel : ViewModelBase, ISharedSta
     }
 
     /// <summary>Some amount is not a valid number: the storage cannot be saved until it is fixed.</summary>
-    public bool HasErrors => AllMaterials.Any(m => m.HasError);
+    public bool HasErrors => _hasErrors;
+
+    private bool _hasErrors;
 
     /// <summary>Puts every amount of the file back.</summary>
     [RelayCommand]
@@ -199,7 +213,7 @@ public sealed partial class MaterialStorageViewModel : ViewModelBase, ISharedSta
                 }
 
                 var materials = amounts.Select(a => new MaterialViewModel(a.Key, a.Value, CanEdit)).ToList();
-                var apply = materials.Select(m => m.Item.Resolve(_items, _icons)).ToList();
+                var apply = EquipmentSlotViewModel.ResolveAll(materials.Select(m => m.Item).ToList(), _items, _icons);
                 return (materials, apply);
             });
 
@@ -227,17 +241,45 @@ public sealed partial class MaterialStorageViewModel : ViewModelBase, ISharedSta
         }
         finally
         {
-            IsLoading = false;
+            RefreshChangeFlags();
             OnPropertyChanged(nameof(IsDatabaseMissing));
+            IsLoading = false;
         }
     }
 
+    /// <summary>
+    /// An amount was typed: the change flags are worked out once per edit (the amount text is the source of both
+    /// <see cref="MaterialViewModel.IsChanged"/> and <see cref="MaterialViewModel.HasError"/>) and raised only when
+    /// they actually change, so the main window does not re-check every character and file on each key press.
+    /// </summary>
     private void OnMaterialPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
     {
-        if (e.PropertyName is nameof(MaterialViewModel.IsChanged) or nameof(MaterialViewModel.HasError))
+        if (e.PropertyName == nameof(MaterialViewModel.AmountText))
+            RefreshChangeFlags();
+    }
+
+    private void RefreshChangeFlags()
+    {
+        var hasChanges = false;
+        var hasErrors = false;
+        foreach (var material in AllMaterials)
         {
-            OnPropertyChanged(nameof(HasChanges));
+            hasErrors |= material.HasError;
+            hasChanges |= material.IsChanged || material.HasError;
+            if (hasErrors)
+                break;
+        }
+
+        if (hasErrors != _hasErrors)
+        {
+            _hasErrors = hasErrors;
             OnPropertyChanged(nameof(HasErrors));
+        }
+
+        if (hasChanges != _hasChanges)
+        {
+            _hasChanges = hasChanges;
+            OnPropertyChanged(nameof(HasChanges));
         }
     }
 

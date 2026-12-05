@@ -40,8 +40,10 @@ public partial class MainViewModel(
     private CharacterSave? _detailsCharacter;
 
     /// <summary>
-    /// Details of every character opened since the folder was read, by file path, so changes that are not saved yet
-    /// survive selecting another character.
+    /// Details of the characters opened since the folder was read that are still needed, by file path: the shown one,
+    /// and every one with changes that are not saved yet (they survive selecting another character). Details without
+    /// changes are let go once another character is shown (see <see cref="ReleaseUnchangedDetails"/>), so browsing the
+    /// characters does not keep every one of them (items, icons, tooltips) in memory.
     /// </summary>
     private readonly Dictionary<string, CharacterViewModel> _openedCharacters = new(StringComparer.OrdinalIgnoreCase);
 
@@ -159,6 +161,7 @@ public partial class MainViewModel(
         {
             _detailsCharacter = selected;
             CharacterDetails = selected is null ? null : GetDetails(selected);
+            ReleaseUnchangedDetails();
         }
 
         OnPropertyChanged(nameof(SelectedCharacter));
@@ -213,6 +216,29 @@ public partial class MainViewModel(
         _openedCharacters[character.FilePath] = details;
         return details;
     }
+
+    /// <summary>
+    /// Lets go of the details of characters that are not shown and have nothing to save: they are made again (from the
+    /// cached game data) when the character is selected again.
+    /// </summary>
+    private void ReleaseUnchangedDetails()
+    {
+        List<string>? released = null;
+        foreach (var (path, details) in _openedCharacters)
+        {
+            if (!ReferenceEquals(details, CharacterDetails) && !details.HasUnsavedChanges)
+                (released ??= []).Add(path);
+        }
+
+        if (released is null)
+            return;
+
+        foreach (var path in released)
+            _openedCharacters.Remove(path);
+    }
+
+    /// <summary>Opened details that are kept (the shown character and those with unsaved changes); for the tests.</summary>
+    internal int OpenedCharacterCount => _openedCharacters.Count;
 
     /// <summary>Forgets opened details whose character is no longer listed (the folder was read again).</summary>
     private void ForgetClosedCharacters()

@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Buffers.Binary;
 using System.IO;
 using System.Text;
@@ -124,6 +125,10 @@ public sealed class ArcReader : IDisposable
     }
 
     /// <summary>Contents of <paramref name="entry"/>, decompressed.</summary>
+    /// <remarks>
+    /// The parts are read (and decompressed) straight into the returned array; the compressed bytes go through one
+    /// pooled buffer, so reading an icon allocates nothing but its contents.
+    /// </remarks>
     /// <exception cref="InvalidDataException">The entry is damaged.</exception>
     public byte[] ReadFile(ArcEntry entry)
     {
@@ -131,47 +136,90 @@ public sealed class ArcReader : IDisposable
         if (entry.StorageType == 1 && entry.CompressedSize == entry.DecompressedSize)
             return ReadExactly(_handle, _length, entry.Offset, entry.CompressedSize);
 
-        using var output = new MemoryStream(Math.Max(0, entry.DecompressedSize));
-        for (var i = 0; i < entry.PartCount; i++)
+        if (entry.PartCount < 0 || entry.FirstPartIndex < 0)
+            throw new InvalidDataException($"{entry.Name} has an invalid part table.");
+
+        var output = new byte[Math.Max(0, entry.DecompressedSize)];
+        var written = 0;
+        byte[]? compressed = null;
+        Span<byte> part = stackalloc byte[PartSize];
+        try
         {
-            var part = ReadExactly(_handle, _length, _partTableOffset + (long)(entry.FirstPartIndex + i) * PartSize, PartSize);
-            var offset = BinaryPrimitives.ReadUInt32LittleEndian(part);
-            var compressedSize = BinaryPrimitives.ReadInt32LittleEndian(part.AsSpan(4));
-            var decompressedSize = BinaryPrimitives.ReadInt32LittleEndian(part.AsSpan(8));
-
-            var compressed = ReadExactly(_handle, _length, offset, compressedSize);
-            if (compressedSize == decompressedSize)
+            for (var i = 0; i < entry.PartCount; i++)
             {
-                output.Write(compressed);
-                continue;
-            }
+                ReadExactly(_handle, _length, _partTableOffset + (long)(entry.FirstPartIndex + i) * PartSize, part);
+                var offset = BinaryPrimitives.ReadUInt32LittleEndian(part);
+                var compressedSize = BinaryPrimitives.ReadInt32LittleEndian(part[4..]);
+                var decompressedSize = BinaryPrimitives.ReadInt32LittleEndian(part[8..]);
+                if (compressedSize < 0 || decompressedSize < 0)
+                    throw new InvalidDataException($"{entry.Name} has an invalid part.");
 
-            var decompressed = new byte[decompressedSize];
-            if (LZ4Codec.Decode(compressed, decompressed) != decompressedSize)
-                throw new InvalidDataException($"{entry.Name} could not be decompressed.");
-            output.Write(decompressed);
+                // The parts normally add up to the entry's size; a damaged table may say otherwise.
+                if (written + decompressedSize > output.Length)
+                    Array.Resize(ref output, checked(written + decompressedSize));
+                var target = output.AsSpan(written, decompressedSize);
+
+                if (compressedSize == decompressedSize)
+                {
+                    ReadExactly(_handle, _length, offset, target);
+                }
+                else
+                {
+                    if (compressed is null || compressed.Length < compressedSize)
+                    {
+                        if (compressed is not null)
+                        {
+                            ArrayPool<byte>.Shared.Return(compressed);
+                            compressed = null;
+                        }
+
+                        compressed = ArrayPool<byte>.Shared.Rent(compressedSize);
+                    }
+
+                    var source = compressed.AsSpan(0, compressedSize);
+                    ReadExactly(_handle, _length, offset, source);
+                    if (LZ4Codec.Decode(source, target) != decompressedSize)
+                        throw new InvalidDataException($"{entry.Name} could not be decompressed.");
+                }
+
+                written += decompressedSize;
+            }
+        }
+        finally
+        {
+            if (compressed is not null)
+                ArrayPool<byte>.Shared.Return(compressed);
         }
 
-        return output.ToArray();
+        if (written != output.Length)
+            Array.Resize(ref output, written);
+        return output;
     }
 
     public void Dispose() => _handle.Dispose();
 
     private static byte[] ReadExactly(SafeFileHandle handle, long fileLength, long offset, int count)
     {
-        if (offset < 0 || count < 0 || offset + count > fileLength)
+        if (count < 0)
             throw new InvalidDataException("The archive points outside the file.");
 
         var buffer = new byte[count];
+        ReadExactly(handle, fileLength, offset, buffer);
+        return buffer;
+    }
+
+    private static void ReadExactly(SafeFileHandle handle, long fileLength, long offset, Span<byte> buffer)
+    {
+        if (offset < 0 || offset + buffer.Length > fileLength)
+            throw new InvalidDataException("The archive points outside the file.");
+
         var read = 0;
-        while (read < count)
+        while (read < buffer.Length)
         {
-            var n = RandomAccess.Read(handle, buffer.AsSpan(read), offset + read);
+            var n = RandomAccess.Read(handle, buffer[read..], offset + read);
             if (n == 0)
                 throw new InvalidDataException("Unexpected end of the archive.");
             read += n;
         }
-
-        return buffer;
     }
 }

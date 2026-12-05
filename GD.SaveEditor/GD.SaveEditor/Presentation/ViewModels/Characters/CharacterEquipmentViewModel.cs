@@ -318,7 +318,7 @@ public sealed partial class CharacterEquipmentViewModel : ViewModelBase
         IsLoading = true;
         try
         {
-            var apply = await Task.Run(() => slots.Select(s => s.Resolve(_items, _icons)).ToList());
+            var apply = await Task.Run(() => EquipmentSlotViewModel.ResolveAll(slots, _items, _icons));
             foreach (var action in apply)
                 action();
         }
