@@ -1,9 +1,11 @@
 using Avalonia;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
+using Avalonia.Threading;
 using GD.SaveEditor.Extensions;
 using GD.SaveEditor.Presentation.Services;
 using GD.SaveEditor.Presentation.Views;
+using GD.SaveEditor.Services.Instances;
 using GD.SaveEditor.Services.Settings;
 using GD.SaveEditor.Services.Theming;
 
@@ -17,6 +19,12 @@ public partial class App : Application
     /// <summary>Root service provider. Prefer constructor injection; use this only where Avalonia creates objects for you.</summary>
     public static IServiceProvider Services =>
         (Current as App)?._services ?? throw new InvalidOperationException("Services are not initialized yet.");
+
+    /// <summary>
+    /// Instance lock taken by <see cref="Program.Main"/>; <c>null</c> in the XAML previewer. Owned (and disposed) by
+    /// <see cref="Program.Main"/>.
+    /// </summary>
+    internal static SingleInstanceGuard? InstanceGuard { get; set; }
 
     public override void Initialize() => AvaloniaXamlLoader.Load(this);
 
@@ -43,6 +51,10 @@ public partial class App : Application
             // Auto-update runs in the background and reports through toasts:
             // download progress, then a countdown before the editor restarts into the new version.
             desktop.MainWindow.Opened += (_, _) => _ = RunAutoUpdateAsync(_services);
+
+            // Another start of the editor asks this one to come to the front.
+            var activation = new MainWindowActivation(desktop.MainWindow);
+            InstanceGuard?.StartListening(() => Dispatcher.UIThread.Post(() => activation.Activate(desktop.Windows)));
         }
 
         base.OnFrameworkInitializationCompleted();
