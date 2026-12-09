@@ -1,3 +1,4 @@
+using System.IO.Pipes;
 using GD.SaveEditor.Services.Instances;
 using GD.SaveEditor.Tests.Support;
 
@@ -123,6 +124,55 @@ public sealed class SingleInstanceGuardTests : IDisposable
         Assert.True(SingleInstanceGuard.TrySignalRunningInstance(_pipeName, WaitTimeout));
 
         await secondActivation.Task.WaitAsync(WaitTimeout);
+    }
+
+    [Fact]
+    public async Task TrySignalRunningInstance_StartsInQuickSuccessionAreAllActivated()
+    {
+        // Several starts at once: none may be lost while the listener handles another one.
+        using var guard = SingleInstanceGuard.TryAcquire(LockFile, _pipeName)!;
+        const int starts = 5;
+        var count = 0;
+        var allActivated = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        guard.StartListening(() =>
+        {
+            if (Interlocked.Increment(ref count) == starts)
+                allActivated.TrySetResult();
+        });
+
+        var results = await Task.WhenAll(Enumerable.Range(0, starts)
+            .Select(_ => Task.Run(() => SingleInstanceGuard.TrySignalRunningInstance(_pipeName, WaitTimeout))));
+
+        Assert.All(results, result => Assert.True(result));
+        await allActivated.Task.WaitAsync(WaitTimeout);
+        Assert.Equal(starts, Volatile.Read(ref count));
+    }
+
+    [Fact]
+    public async Task StartListening_AClientThatSendsNothingDoesNotBlockLaterStarts()
+    {
+        using var guard = SingleInstanceGuard.TryAcquire(LockFile, _pipeName)!;
+        var activated = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        guard.StartListening(() => activated.TrySetResult());
+
+        await using var silent = new NamedPipeClientStream(".", _pipeName, PipeDirection.InOut,
+            PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
+        await silent.ConnectAsync((int)WaitTimeout.TotalMilliseconds);
+
+        Assert.True(SingleInstanceGuard.TrySignalRunningInstance(_pipeName, WaitTimeout));
+        await activated.Task.WaitAsync(WaitTimeout);
+    }
+
+    [Fact]
+    public async Task TrySignalRunningInstance_ReturnsFalseWhenTheRequestIsNotConfirmed()
+    {
+        // Something listens on the pipe but never answers.
+        await using var server = new NamedPipeServerStream(_pipeName, PipeDirection.InOut, 1, PipeTransmissionMode.Byte,
+            PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
+        var accepted = server.WaitForConnectionAsync();
+
+        Assert.False(SingleInstanceGuard.TrySignalRunningInstance(_pipeName, TimeSpan.FromMilliseconds(500)));
+        await accepted.WaitAsync(WaitTimeout);
     }
 
     [Fact]
