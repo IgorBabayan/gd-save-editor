@@ -5,6 +5,7 @@ using GD.SaveEditor.Presentation.Services.Toasts;
 using GD.SaveEditor.Presentation.ViewModels.Characters;
 using GD.SaveEditor.Presentation.ViewModels.Notifications;
 using GD.SaveEditor.Presentation.ViewModels.Stash;
+using GD.SaveEditor.Services.Desktop;
 using GD.SaveEditor.Services.GameData;
 using GD.SaveEditor.Services.Notifications;
 using GD.SaveEditor.Services.Saves;
@@ -23,7 +24,8 @@ public partial class MainViewModel(
     NotificationCenterViewModel notificationCenter,
     CharacterViewModelFactory characterViewModelFactory,
     ITransferStashService transferStashService,
-    IMaterialStorageService materialStorageService) : ViewModelBase
+    IMaterialStorageService materialStorageService,
+    IDesktopEntryService desktopEntryService) : ViewModelBase
 {
     private const int SoftcoreTabIndex = 0;
     private const int HardcoreTabIndex = 1;
@@ -138,6 +140,9 @@ public partial class MainViewModel(
     public bool ShowLoading => IsLoading && !HasCharacters;
 
     public bool ShowSelectCharacterHint => HasCharacters && !HasSelectedCharacter;
+
+    /// <summary>The title bar shows the "Create desktop entry" button (Linux only).</summary>
+    public bool CanCreateDesktopEntry => desktopEntryService.IsSupported;
 
     partial void OnSelectedCharacterTabIndexChanged(int value) => UpdateSelectedCharacter();
 
@@ -537,6 +542,26 @@ public partial class MainViewModel(
 
         if (result.Status == DatabaseGenerationStatus.Succeeded && HasSaveFolder)
             await LoadSavesAsync();
+    }
+
+    /// <summary>
+    /// Title bar button on Linux: adds the editor to the application menu (<c>.desktop</c> file and icon), pointing at
+    /// the running executable, so pressing it again after moving the editor fixes the entry.
+    /// </summary>
+    [RelayCommand(CanExecute = nameof(CanCreateDesktopEntry))]
+    private async Task CreateDesktopEntryAsync()
+    {
+        try
+        {
+            await desktopEntryService.CreateAsync();
+            toastService.Show("The editor was added to the application menu", NotificationSeverity.Success);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException
+                                       or InvalidDataException or PlatformNotSupportedException)
+        {
+            toastService.Show("Could not create the desktop entry", NotificationSeverity.Error);
+            notificationService.Notify("Desktop entry failed", ex.Message, NotificationSeverity.Error);
+        }
     }
 
     private void NotifyDatabaseResult(DatabaseGenerationResult result)

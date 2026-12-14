@@ -8,6 +8,7 @@ using GD.SaveEditor.Presentation.ViewModels.Shell;
 using GD.SaveEditor.Presentation.Views;
 using GD.SaveEditor.Presentation.Views.Database;
 using GD.SaveEditor.Presentation.Views.Settings;
+using GD.SaveEditor.Services.Desktop;
 using GD.SaveEditor.Services.GameData;
 using GD.SaveEditor.Services.GameData.Database;
 using GD.SaveEditor.Services.GameData.Items;
@@ -35,6 +36,12 @@ static class ServiceCollectionExtensions
             services.AddSingleton<IThemeService, ThemeService>();
             services.AddSingleton<INotificationService, JsonNotificationService>();
             services.AddSingleton<IUpdateService, GitHubUpdateService>();
+
+            // Application menu entry (.desktop file): only Linux has no installer that creates one.
+            if (OperatingSystem.IsLinux())
+                services.AddSingleton<IDesktopEntryService, LinuxDesktopEntryService>();
+            else
+                services.AddSingleton<IDesktopEntryService, NullDesktopEntryService>();
 
             // Save files (player.gdc)
             services.AddSingleton<ISaveFolderScanner, SaveFolderScanner>();
