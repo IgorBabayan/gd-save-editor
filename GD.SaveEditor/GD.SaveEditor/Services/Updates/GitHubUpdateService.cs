@@ -22,8 +22,13 @@ public sealed class GitHubUpdateService : IUpdateService, IDisposable
     /// <summary>Inno Setup always names the uninstaller of the first install like this.</summary>
     private const string UninstallerFileName = "unins000.exe";
 
-    private static readonly Uri LatestReleaseUri =
-        new($"https://api.github.com/repos/{Owner}/{Repository}/releases/latest");
+    public const string RateLimitedMessage = "GitHub's request limit was reached, please try again later.";
+
+    private const string ReleaseTagPathMarker = "/releases/tag/";
+
+    /// <summary>Redirects to <c>.../releases/tag/&lt;tag&gt;</c>; not counted against the GitHub API rate limit.</summary>
+    internal static readonly Uri LatestReleasePageUri =
+        new($"https://github.com/{Owner}/{Repository}/releases/latest");
 
     private static readonly JsonSerializerOptions SerializerOptions = new()
     {
@@ -39,13 +44,18 @@ public sealed class GitHubUpdateService : IUpdateService, IDisposable
     private readonly Lazy<UpdateSignatureVerifier?> _verifier = new(UpdateSignatureVerifier.LoadEmbedded);
 
     public GitHubUpdateService()
+        : this(new SocketsHttpHandler(), Assembly.GetEntryAssembly()?.GetName().Version ?? new Version(0, 0, 0))
     {
-        var version = Assembly.GetEntryAssembly()?.GetName().Version ?? new Version(0, 0, 0);
-        CurrentVersion = Normalize(version);
         IsInstalled = File.Exists(Path.Combine(AppContext.BaseDirectory, UninstallerFileName));
+    }
+
+    /// <summary>For tests: a fake network and a fixed version.</summary>
+    internal GitHubUpdateService(HttpMessageHandler handler, Version currentVersion)
+    {
+        CurrentVersion = Normalize(currentVersion);
 
         // Timeouts are controlled per call with cancellation tokens (downloads may take a while).
-        _http = new HttpClient { Timeout = Timeout.InfiniteTimeSpan };
+        _http = new HttpClient(handler) { Timeout = Timeout.InfiniteTimeSpan };
         // GitHub rejects API requests without a User-Agent.
         _http.DefaultRequestHeaders.UserAgent.Add(new ProductInfoHeaderValue("GD.SaveEditor", CurrentVersion.ToString()));
     }
@@ -56,16 +66,24 @@ public sealed class GitHubUpdateService : IUpdateService, IDisposable
 
     public async Task<UpdateInfo?> CheckForUpdateAsync(CancellationToken cancellationToken = default)
     {
-        using var request = new HttpRequestMessage(HttpMethod.Get, LatestReleaseUri);
+        // github.com/<repo>/releases/latest redirects to .../releases/tag/<tag>. Unlike api.github.com it has no
+        // 60 requests/hour limit, so the usual "nothing new" answer costs one HEAD request and no API quota.
+        var tag = await FindLatestTagAsync(cancellationToken).ConfigureAwait(false);
+        if (tag is null || !TryParseVersion(tag, out var tagVersion) || tagVersion <= CurrentVersion)
+            return null;
+
+        // Only a real update needs the asset list (names, sizes, digests, download URLs) from the API.
+        using var request = new HttpRequestMessage(HttpMethod.Get, ReleaseApiUri(tag));
         request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/vnd.github+json"));
         request.Headers.Add("X-GitHub-Api-Version", "2022-11-28");
 
         using var response = await _http.SendAsync(request, cancellationToken).ConfigureAwait(false);
 
-        // No published release yet.
+        // Deleted between the two requests.
         if (response.StatusCode == HttpStatusCode.NotFound)
             return null;
 
+        ThrowIfRateLimited(response);
         response.EnsureSuccessStatusCode();
 
         await using var json = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
@@ -92,6 +110,56 @@ public sealed class GitHubUpdateService : IUpdateService, IDisposable
             ParseSha256(asset.Digest),
             pageUrl,
             FindSignatureUrl(release.Assets!, asset.Name!));
+    }
+
+    internal static Uri ReleaseApiUri(string tag) =>
+        new($"https://api.github.com/repos/{Owner}/{Repository}/releases/tags/{Uri.EscapeDataString(tag)}");
+
+    /// <summary>The tag <c>/releases/latest</c> redirects to, or <c>null</c> when nothing is published.</summary>
+    private async Task<string?> FindLatestTagAsync(CancellationToken cancellationToken)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Head, LatestReleasePageUri);
+        // For JSON github.com answers this URL itself instead of redirecting.
+        request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("text/html"));
+
+        using var response = await _http
+            .SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken)
+            .ConfigureAwait(false);
+
+        if (response.StatusCode == HttpStatusCode.NotFound)
+            return null;
+
+        ThrowIfRateLimited(response);
+
+        if ((int)response.StatusCode is >= 300 and < 400)
+            return ParseReleaseTag(response.Headers.Location);
+
+        response.EnsureSuccessStatusCode();
+
+        // HttpClient follows the redirect: the final URL is the tag page (or /releases when nothing is published).
+        return ParseReleaseTag(response.RequestMessage?.RequestUri);
+    }
+
+    /// <summary><c>https://github.com/o/r/releases/tag/v1.2.3</c> → <c>v1.2.3</c>; anything else → <c>null</c>.</summary>
+    internal static string? ParseReleaseTag(Uri? location)
+    {
+        if (location is null)
+            return null;
+
+        var path = location.IsAbsoluteUri ? location.AbsolutePath : location.OriginalString;
+        var index = path.LastIndexOf(ReleaseTagPathMarker, StringComparison.OrdinalIgnoreCase);
+        if (index < 0)
+            return null;
+
+        var tag = Uri.UnescapeDataString(path[(index + ReleaseTagPathMarker.Length)..].TrimEnd('/'));
+        return tag.Length == 0 || tag.Contains('/') ? null : tag;
+    }
+
+    /// <summary>GitHub's anonymous limit is 60 API requests an hour: say so instead of "403 (rate limit exceeded)".</summary>
+    private static void ThrowIfRateLimited(HttpResponseMessage response)
+    {
+        if (response.StatusCode is HttpStatusCode.Forbidden or HttpStatusCode.TooManyRequests)
+            throw new HttpRequestException(RateLimitedMessage, null, response.StatusCode);
     }
 
     public async Task<string> DownloadAsync(
