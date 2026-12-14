@@ -148,6 +148,16 @@
                         <mi:MaterialIcon Kind="DatabaseRefreshOutline" Width="18" Height="18" />
                     </Button>
 
+                    <!-- Linux only: adds the editor to the application menu (.desktop file and icon). -->
+                    <Button x:Name="DesktopEntryButton"
+                            Theme="{StaticResource TitleBarToolButtonStyle}"
+                            ToolTip.Tip="Create desktop entry"
+                            AutomationProperties.Name="Create desktop entry"
+                            IsVisible="{Binding CanCreateDesktopEntry}"
+                            Command="{Binding CreateDesktopEntryCommand}">
+                        <mi:MaterialIcon Kind="Linux" Width="18" Height="18" />
+                    </Button>
+
                     <!--
                         Notification center. While the popup is open the toggle is not hit-testable:
                         a click on it then only closes the popup (light dismiss) instead of reopening it.

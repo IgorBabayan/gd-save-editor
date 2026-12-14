@@ -3,6 +3,7 @@ using Avalonia.Media.Imaging;
 using GD.SaveEditor.Presentation.Services;
 using GD.SaveEditor.Presentation.Services.Toasts;
 using GD.SaveEditor.Presentation.ViewModels.Inventory;
+using GD.SaveEditor.Services.Desktop;
 using GD.SaveEditor.Services.GameData;
 using GD.SaveEditor.Services.GameData.Database;
 using GD.SaveEditor.Services.GameData.Items;
@@ -202,6 +203,23 @@ internal sealed class FakeToasts : IToastService
     }
 
     public void Dismiss(Toast toast) => _toasts.Remove(toast);
+}
+
+internal sealed class FakeDesktopEntry : IDesktopEntryService
+{
+    public bool IsSupported { get; init; } = true;
+
+    public Exception? Failure { get; init; }
+
+    public int CreateCount { get; private set; }
+
+    public Task<string> CreateAsync(CancellationToken cancellationToken = default)
+    {
+        CreateCount++;
+        return Failure is null
+            ? Task.FromResult("/tmp/applications/gd-save-editor.desktop")
+            : Task.FromException<string>(Failure);
+    }
 }
 
 /// <summary>Polls until <paramref name="condition"/> holds (view models finish their loading on worker threads).</summary>
