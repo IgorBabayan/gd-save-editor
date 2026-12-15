@@ -28,8 +28,8 @@
         Foreground="{DynamicResource WindowForegroundBrush}">
 
     <!--
-        The client area is extended over the native title bar, which keeps native behaviour on every platform (drag to
-        move, double-click, Windows snap). The window cannot be resized or maximized by the user: it sizes itself to its
+        The client area is extended over the native title bar, which keeps native behaviour (drag to move, double-click,
+        Windows snap). On Linux the window has no system frame and the title bar moves it (see LinuxWindowChrome). The window cannot be resized or maximized by the user: it sizes itself to its
         content (SizeToContent), never below MinWidth / MinHeight nor above the screen's work area (content scrolls
         then), and stays centered as it grows (see MainWindow.axaml.cs). Minimize / Maximize / Close are drawn in the
         title bar; Maximize is shown disabled, as Windows does for such windows.

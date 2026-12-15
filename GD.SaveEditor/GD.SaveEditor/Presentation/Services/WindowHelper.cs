@@ -37,13 +37,21 @@ internal static class WindowHelper
     }
 
     /// <summary>
-    /// The windows draw their own title bar over the extended client area. Where the platform cannot extend the client
-    /// area (some Linux window managers), <paramref name="window"/> gets the system's full decorations back once it is
-    /// open, and the app-drawn caption buttons (<paramref name="captionButtons"/>) are hidden, so the window can always
-    /// be moved and closed.
+    /// The windows draw their own title bar (<paramref name="titleBar"/>). Windows and macOS extend the client area over
+    /// the native one; Linux removes the system frame (<see cref="LinuxWindowChrome"/>). Where neither is possible,
+    /// <paramref name="window"/> gets the system's full decorations back once it is open, and the app-drawn caption
+    /// buttons (<paramref name="captionButtons"/>) are hidden, so the window can always be moved and closed.
     /// </summary>
-    public static void UseCustomChrome(Window window, Control? captionButtons = null)
+    /// <param name="userResizable">The user may resize the window by its edges (Linux; elsewhere the system decides).</param>
+    public static void UseCustomChrome(
+        Window window, Control titleBar, Control? captionButtons = null, bool userResizable = false)
     {
+        if (OperatingSystem.IsLinux())
+        {
+            LinuxWindowChrome.Attach(window, titleBar, userResizable);
+            return;
+        }
+
         window.Opened += (_, _) =>
         {
             if (window.IsExtendedIntoWindowDecorations)

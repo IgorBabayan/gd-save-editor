@@ -22,7 +22,7 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
-        WindowHelper.UseCustomChrome(this, CaptionButtons);
+        WindowHelper.UseCustomChrome(this, TitleBar, CaptionButtons);
 
         // The window sizes itself to its content and the user cannot resize it. X11 window managers (and macOS) keep a
         // non-resizable window at the size it was first shown with, so there it stays resizable to be able to grow.
@@ -100,6 +100,16 @@ public partial class MainWindow : Window
         MinWidth = Math.Min(MinWidth, MaxWidth);
         MinHeight = Math.Min(MinHeight, MaxHeight);
     }
+
+    /// <summary>
+    /// SizeToContent ignores the minimum size: with little content (no character selected) the layout would keep asking
+    /// for less than the window manager allows, and each refusal would start another layout, endlessly.
+    /// </summary>
+    protected override Size MeasureOverride(Size availableSize) =>
+        AtLeast(base.MeasureOverride(availableSize), MinWidth, MinHeight);
+
+    internal static Size AtLeast(Size size, double minWidth, double minHeight) =>
+        new(Math.Max(size.Width, minWidth), Math.Max(size.Height, minHeight));
 
     /// <summary>A resize by the window manager (X11 places and frames the window after showing it) switches SizeToContent off.</summary>
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
