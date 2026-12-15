@@ -12,8 +12,8 @@ public sealed record ArcEntry(
     string Name,
     int StorageType,
     long Offset,
-    int CompressedSize,
-    int DecompressedSize,
+    long CompressedSize,
+    long DecompressedSize,
     uint Hash,
     long FileTime,
     int PartCount,
@@ -28,6 +28,7 @@ public sealed record ArcEntry(
 /// name table:        right after the part table, ASCII names
 /// file table:        right after the name table, fileCount x 44 bytes (see <see cref="ArcEntry"/>)
 /// </code>
+/// Sizes and offsets are unsigned: the world map of an expansion unpacks to more than 2 GB.
 /// </summary>
 public sealed class ArcReader : IDisposable
 {
@@ -40,9 +41,9 @@ public sealed class ArcReader : IDisposable
 
     private readonly SafeFileHandle _handle;
     private readonly long _length;
-    private readonly int _partTableOffset;
+    private readonly long _partTableOffset;
 
-    private ArcReader(SafeFileHandle handle, long length, int partTableOffset, IReadOnlyList<ArcEntry> entries)
+    private ArcReader(SafeFileHandle handle, long length, long partTableOffset, IReadOnlyList<ArcEntry> entries)
     {
         _handle = handle;
         _length = length;
@@ -86,9 +87,9 @@ public sealed class ArcReader : IDisposable
                 throw new InvalidDataException($"{Path.GetFileName(path)} has archive version {version}; only version {SupportedVersion} is supported.");
 
             var fileCount = BinaryPrimitives.ReadInt32LittleEndian(header.AsSpan(8));
-            var partTableSize = BinaryPrimitives.ReadInt32LittleEndian(header.AsSpan(16));
+            var partTableSize = BinaryPrimitives.ReadUInt32LittleEndian(header.AsSpan(16));
             var nameTableSize = BinaryPrimitives.ReadInt32LittleEndian(header.AsSpan(20));
-            var partTableOffset = BinaryPrimitives.ReadInt32LittleEndian(header.AsSpan(24));
+            var partTableOffset = BinaryPrimitives.ReadUInt32LittleEndian(header.AsSpan(24));
 
             var nameTableOffset = (long)partTableOffset + partTableSize;
             var names = ReadExactly(handle, length, nameTableOffset, nameTableSize);
@@ -107,8 +108,8 @@ public sealed class ArcReader : IDisposable
                     Name: Encoding.ASCII.GetString(names, nameOffset, nameLength).TrimEnd('\0'),
                     StorageType: BinaryPrimitives.ReadInt32LittleEndian(e),
                     Offset: BinaryPrimitives.ReadUInt32LittleEndian(e[4..]),
-                    CompressedSize: BinaryPrimitives.ReadInt32LittleEndian(e[8..]),
-                    DecompressedSize: BinaryPrimitives.ReadInt32LittleEndian(e[12..]),
+                    CompressedSize: BinaryPrimitives.ReadUInt32LittleEndian(e[8..]),
+                    DecompressedSize: BinaryPrimitives.ReadUInt32LittleEndian(e[12..]),
                     Hash: BinaryPrimitives.ReadUInt32LittleEndian(e[16..]),
                     FileTime: BinaryPrimitives.ReadInt64LittleEndian(e[20..]),
                     PartCount: BinaryPrimitives.ReadInt32LittleEndian(e[28..]),
@@ -126,81 +127,252 @@ public sealed class ArcReader : IDisposable
 
     /// <summary>Contents of <paramref name="entry"/>, decompressed.</summary>
     /// <remarks>
-    /// The parts are read (and decompressed) straight into the returned array; the compressed bytes go through one
-    /// pooled buffer, so reading an icon allocates nothing but its contents.
+    /// The parts are read (and decompressed) straight into the returned array; the part table and the compressed bytes
+    /// go through pooled buffers, so reading an icon allocates nothing but its contents.
     /// </remarks>
-    /// <exception cref="InvalidDataException">The entry is damaged.</exception>
+    /// <exception cref="InvalidDataException">
+    /// The entry is damaged, or larger than one array can hold (see <see cref="OpenRead"/>).
+    /// </exception>
     public byte[] ReadFile(ArcEntry entry)
     {
         // Stored as is in one piece.
-        if (entry.StorageType == 1 && entry.CompressedSize == entry.DecompressedSize)
-            return ReadExactly(_handle, _length, entry.Offset, entry.CompressedSize);
+        if (IsStoredWhole(entry))
+            return ReadExactly(_handle, _length, entry.Offset, ToArrayLength(entry, entry.CompressedSize));
 
-        if (entry.PartCount < 0 || entry.FirstPartIndex < 0)
-            throw new InvalidDataException($"{entry.Name} has an invalid part table.");
-
-        var output = new byte[Math.Max(0, entry.DecompressedSize)];
-        var written = 0;
+        var tableSize = PartTableSize(entry);
+        var table = ArrayPool<byte>.Shared.Rent(tableSize);
         byte[]? compressed = null;
-        Span<byte> part = stackalloc byte[PartSize];
         try
         {
+            ReadPartTable(entry, table.AsSpan(0, tableSize));
+
+            // The parts decide the size: the array is allocated once, whatever the file table says.
+            long size = 0;
+            for (var i = 0; i < entry.PartCount; i++)
+                size += ParsePart(table, i).DecompressedSize;
+
+            var output = new byte[ToArrayLength(entry, size)];
+            var written = 0;
             for (var i = 0; i < entry.PartCount; i++)
             {
-                ReadExactly(_handle, _length, _partTableOffset + (long)(entry.FirstPartIndex + i) * PartSize, part);
-                var offset = BinaryPrimitives.ReadUInt32LittleEndian(part);
-                var compressedSize = BinaryPrimitives.ReadInt32LittleEndian(part[4..]);
-                var decompressedSize = BinaryPrimitives.ReadInt32LittleEndian(part[8..]);
-                if (compressedSize < 0 || decompressedSize < 0)
-                    throw new InvalidDataException($"{entry.Name} has an invalid part.");
-
-                // The parts normally add up to the entry's size; a damaged table may say otherwise.
-                if (written + decompressedSize > output.Length)
-                    Array.Resize(ref output, checked(written + decompressedSize));
-                var target = output.AsSpan(written, decompressedSize);
-
-                if (compressedSize == decompressedSize)
-                {
-                    ReadExactly(_handle, _length, offset, target);
-                }
+                var part = ParsePart(table, i);
+                var target = output.AsSpan(written, (int)part.DecompressedSize);
+                if (part.IsStored)
+                    ReadExactly(_handle, _length, part.Offset, target);
                 else
-                {
-                    if (compressed is null || compressed.Length < compressedSize)
-                    {
-                        if (compressed is not null)
-                        {
-                            ArrayPool<byte>.Shared.Return(compressed);
-                            compressed = null;
-                        }
-
-                        compressed = ArrayPool<byte>.Shared.Rent(compressedSize);
-                    }
-
-                    var source = compressed.AsSpan(0, compressedSize);
-                    ReadExactly(_handle, _length, offset, source);
-                    if (LZ4Codec.Decode(source, target) != decompressedSize)
-                        throw new InvalidDataException($"{entry.Name} could not be decompressed.");
-                }
-
-                written += decompressedSize;
+                    Decompress(entry, part, target, ref compressed);
+                written += target.Length;
             }
+
+            return output;
         }
         finally
         {
+            ArrayPool<byte>.Shared.Return(table);
             if (compressed is not null)
                 ArrayPool<byte>.Shared.Return(compressed);
         }
+    }
 
-        if (written != output.Length)
-            Array.Resize(ref output, written);
-        return output;
+    /// <summary>
+    /// Contents of <paramref name="entry"/> as a forward-only stream that decompresses one part at a time: for files
+    /// too large for memory (the world map of an expansion unpacks to more than 2 GB). Dispose it before the archive.
+    /// </summary>
+    /// <exception cref="InvalidDataException">The entry is damaged (also thrown while reading).</exception>
+    public Stream OpenRead(ArcEntry entry)
+    {
+        if (IsStoredWhole(entry))
+            return new EntryStream(this, entry, [new Part(entry.Offset, entry.CompressedSize, entry.DecompressedSize)]);
+
+        var table = new byte[PartTableSize(entry)];
+        ReadPartTable(entry, table);
+        var parts = new Part[entry.PartCount];
+        for (var i = 0; i < parts.Length; i++)
+            parts[i] = ParsePart(table, i);
+        return new EntryStream(this, entry, parts);
+    }
+
+    private static bool IsStoredWhole(ArcEntry entry) =>
+        entry.StorageType == 1 && entry.CompressedSize == entry.DecompressedSize;
+
+    private static int ToArrayLength(ArcEntry entry, long size) =>
+        size <= Array.MaxLength
+            ? (int)size
+            : throw new InvalidDataException($"{entry.Name} is too large to be read at once ({size:N0} bytes).");
+
+    private static int PartTableSize(ArcEntry entry)
+    {
+        if (entry.PartCount < 0 || entry.FirstPartIndex < 0 || entry.PartCount > Array.MaxLength / PartSize)
+            throw new InvalidDataException($"{entry.Name} has an invalid part table.");
+        return entry.PartCount * PartSize;
+    }
+
+    private void ReadPartTable(ArcEntry entry, Span<byte> table) =>
+        ReadExactly(_handle, _length, _partTableOffset + (long)entry.FirstPartIndex * PartSize, table);
+
+    private static Part ParsePart(ReadOnlySpan<byte> table, int index)
+    {
+        var part = table.Slice(index * PartSize, PartSize);
+        return new Part(
+            BinaryPrimitives.ReadUInt32LittleEndian(part),
+            BinaryPrimitives.ReadUInt32LittleEndian(part[4..]),
+            BinaryPrimitives.ReadUInt32LittleEndian(part[8..]));
+    }
+
+    /// <summary>Decompresses <paramref name="part"/> into <paramref name="target"/> (of exactly its size).</summary>
+    /// <param name="buffer">Pooled buffer for the compressed bytes, grown when needed; the caller returns it.</param>
+    private void Decompress(ArcEntry entry, in Part part, Span<byte> target, ref byte[]? buffer)
+    {
+        // Checked before the buffer is rented: a damaged size must not allocate gigabytes.
+        if (part.Offset + part.CompressedSize > _length || part.CompressedSize > Array.MaxLength)
+            throw new InvalidDataException("The archive points outside the file.");
+
+        var size = (int)part.CompressedSize;
+        if (buffer is null || buffer.Length < size)
+        {
+            if (buffer is not null)
+            {
+                ArrayPool<byte>.Shared.Return(buffer);
+                buffer = null;
+            }
+
+            buffer = ArrayPool<byte>.Shared.Rent(size);
+        }
+
+        var source = buffer.AsSpan(0, size);
+        ReadExactly(_handle, _length, part.Offset, source);
+        if (LZ4Codec.Decode(source, target) != target.Length)
+            throw new InvalidDataException($"{entry.Name} could not be decompressed.");
+    }
+
+    /// <summary>A row of the part table.</summary>
+    private readonly record struct Part(long Offset, long CompressedSize, long DecompressedSize)
+    {
+        public bool IsStored => CompressedSize == DecompressedSize;
+    }
+
+    /// <summary>The parts of one entry, one after another (see <see cref="OpenRead"/>).</summary>
+    private sealed class EntryStream : Stream
+    {
+        private readonly ArcReader _archive;
+        private readonly ArcEntry _entry;
+        private readonly Part[] _parts;
+        private int _partIndex;
+        private long _partPosition;
+        private long _position;
+        private byte[]? _compressed;
+
+        // The current part, when it was decompressed here because the caller's buffer was smaller.
+        private byte[]? _part;
+        private bool _isPartLoaded;
+
+        public EntryStream(ArcReader archive, ArcEntry entry, Part[] parts)
+        {
+            _archive = archive;
+            _entry = entry;
+            _parts = parts;
+            Length = parts.Sum(p => p.DecompressedSize);
+        }
+
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length { get; }
+
+        public override long Position
+        {
+            get => _position;
+            set => throw new NotSupportedException();
+        }
+
+        public override int Read(byte[] buffer, int offset, int count) => Read(buffer.AsSpan(offset, count));
+
+        public override int Read(Span<byte> buffer)
+        {
+            if (buffer.IsEmpty)
+                return 0;
+
+            while (_partIndex < _parts.Length && _partPosition == _parts[_partIndex].DecompressedSize)
+            {
+                _partIndex++;
+                _partPosition = 0;
+                _isPartLoaded = false;
+            }
+
+            if (_partIndex == _parts.Length)
+                return 0;
+
+            var part = _parts[_partIndex];
+            var count = (int)Math.Min(buffer.Length, part.DecompressedSize - _partPosition);
+            var target = buffer[..count];
+            if (part.IsStored)
+            {
+                ArcReader.ReadExactly(_archive._handle, _archive._length, part.Offset + _partPosition, target);
+            }
+            else if (!_isPartLoaded && count == part.DecompressedSize)
+            {
+                // The whole part fits: no copy.
+                _archive.Decompress(_entry, part, target, ref _compressed);
+            }
+            else
+            {
+                if (!_isPartLoaded)
+                    LoadPart(part);
+                _part.AsSpan((int)_partPosition, count).CopyTo(target);
+            }
+
+            _partPosition += count;
+            _position += count;
+            return count;
+        }
+
+        private void LoadPart(in Part part)
+        {
+            var size = ToArrayLength(_entry, part.DecompressedSize);
+            if (_part is null || _part.Length < size)
+            {
+                if (_part is not null)
+                {
+                    ArrayPool<byte>.Shared.Return(_part);
+                    _part = null;
+                }
+
+                _part = ArrayPool<byte>.Shared.Rent(size);
+            }
+
+            _archive.Decompress(_entry, part, _part.AsSpan(0, size), ref _compressed);
+            _isPartLoaded = true;
+        }
+
+        public override void Flush()
+        {
+        }
+
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+
+        public override void SetLength(long value) => throw new NotSupportedException();
+
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+
+        protected override void Dispose(bool disposing)
+        {
+            if (_compressed is not null)
+                ArrayPool<byte>.Shared.Return(_compressed);
+            if (_part is not null)
+                ArrayPool<byte>.Shared.Return(_part);
+            _compressed = null;
+            _part = null;
+            _partIndex = _parts.Length;
+            base.Dispose(disposing);
+        }
     }
 
     public void Dispose() => _handle.Dispose();
 
     private static byte[] ReadExactly(SafeFileHandle handle, long fileLength, long offset, int count)
     {
-        if (count < 0)
+        // Checked before the array is allocated: a damaged size must not allocate gigabytes.
+        if (count < 0 || offset < 0 || offset + count > fileLength)
             throw new InvalidDataException("The archive points outside the file.");
 
         var buffer = new byte[count];

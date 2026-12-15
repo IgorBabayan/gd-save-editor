@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Buffers.Binary;
 using System.IO;
 using System.Text;
@@ -28,43 +29,106 @@ public static class WorldRiftGateReader
     private const string TableName = "- World Riftgates";
     private const int EntryTailSize = 28;
     private const int MaxGates = 10_000;
+    private const int MaxStringLength = 1024;
+
+    /// <summary>Most bytes a table can take, from its header to its last entry.</summary>
+    private const int MaxTableSize = 64 + MaxStringLength + MaxGates * (16 + 4 + MaxStringLength + EntryTailSize);
+
+    /// <summary>Bytes of the map held in memory at a time; more than <see cref="MaxTableSize"/>.</summary>
+    internal const int WindowSize = 16 * 1024 * 1024;
 
     /// <summary>The rift gates of <c>world001.map</c> in <paramref name="levelsArchivePath"/>, in the map's order.</summary>
+    /// <param name="progress">Part of the map searched so far (0..1).</param>
     /// <exception cref="InvalidDataException">The archive has no world map, or its rift gate table cannot be read.</exception>
-    public static IReadOnlyList<WorldRiftGate> Read(string levelsArchivePath)
+    public static IReadOnlyList<WorldRiftGate> Read(
+        string levelsArchivePath, IProgress<double>? progress = null, CancellationToken cancellationToken = default)
     {
         using var archive = ArcReader.Open(levelsArchivePath);
         var entry = archive.Entries.FirstOrDefault(e => string.Equals(e.Name, MapFileName, StringComparison.OrdinalIgnoreCase))
                     ?? archive.Entries.FirstOrDefault(e => e.Name.EndsWith("/" + MapFileName, StringComparison.OrdinalIgnoreCase))
                     ?? throw new InvalidDataException($"{Path.GetFileName(levelsArchivePath)} has no {MapFileName}.");
 
-        return ReadMap(archive.ReadFile(entry));
+        using var map = archive.OpenRead(entry);
+        return ReadMap(map, progress, cancellationToken);
     }
 
     /// <summary>The rift gates of the contents of a <c>world001.map</c>.</summary>
+    /// <remarks>
+    /// The map can be larger than 2 GB, so it goes through one pooled window of <see cref="WindowSize"/> bytes, and the
+    /// rest of it is not read once the table is found.
+    /// </remarks>
     /// <exception cref="InvalidDataException">The rift gate table cannot be found or read.</exception>
-    public static IReadOnlyList<WorldRiftGate> ReadMap(ReadOnlySpan<byte> map)
+    public static IReadOnlyList<WorldRiftGate> ReadMap(
+        Stream map, IProgress<double>? progress = null, CancellationToken cancellationToken = default)
     {
         var header = BuildHeader();
-        var searchFrom = 0;
         string? lastError = null;
-        while (searchFrom < map.Length)
+        var window = ArrayPool<byte>.Shared.Rent(WindowSize);
+        try
         {
-            var found = map[searchFrom..].IndexOf(header);
-            if (found < 0)
-                break;
+            var length = map.Length;
+            long read = 0;
+            var filled = 0;
+            var position = 0;
+            var isEnd = false;
+            Refill();
 
-            var offset = searchFrom + found;
-            try
+            while (true)
             {
-                return ReadTable(map, offset + header.Length);
+                var found = window.AsSpan(position, filled - position).IndexOf(header);
+                if (found < 0)
+                {
+                    if (isEnd)
+                        break;
+
+                    // The header may be split between this window and the next.
+                    position = Math.Max(position, filled - (header.Length - 1));
+                    Refill();
+                    continue;
+                }
+
+                position += found;
+                if (!isEnd && filled - position < MaxTableSize)
+                    Refill(); // the table must be in the window as a whole
+
+                try
+                {
+                    return ReadTable(window.AsSpan(position, filled - position), header.Length);
+                }
+                catch (InvalidDataException ex)
+                {
+                    // The name can also appear elsewhere: try the next one.
+                    lastError = ex.Message;
+                    position++;
+                }
             }
-            catch (InvalidDataException ex)
+
+            // Moves the bytes from position on to the start of the window and fills the rest of it.
+            void Refill()
             {
-                // The name can also appear elsewhere: try the next one.
-                lastError = ex.Message;
-                searchFrom = offset + 1;
+                window.AsSpan(position, filled - position).CopyTo(window);
+                filled -= position;
+                position = 0;
+                while (filled < WindowSize)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    var count = map.Read(window.AsSpan(filled, WindowSize - filled));
+                    if (count == 0)
+                    {
+                        isEnd = true;
+                        break;
+                    }
+
+                    filled += count;
+                    read += count;
+                }
+
+                progress?.Report(length > 0 ? (double)read / length : 1);
             }
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(window);
         }
 
         throw new InvalidDataException(lastError is null
@@ -113,7 +177,7 @@ public static class WorldRiftGateReader
     private static string ReadString(ReadOnlySpan<byte> map, ref int position)
     {
         var length = ReadInt32(map, ref position);
-        if (length is < 0 or > 1024)
+        if (length is < 0 or > MaxStringLength)
             throw new InvalidDataException($"invalid string length {length} at offset {position - 4}");
 
         var bytes = Take(map, ref position, length);

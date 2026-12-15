@@ -72,6 +72,53 @@ public sealed class ArchiveReaderTests : IDisposable
         Assert.Throws<InvalidDataException>(() => damaged.ReadFile(damaged.Entries[0]));
     }
 
+    [Theory]
+    [InlineData(7)]     // smaller than a part
+    [InlineData(1000)]
+    [InlineData(8192)]  // larger than every part
+    public void Arc_StreamsTheSameContentsAsReadFile(int bufferSize)
+    {
+        var path = WriteArc(("a.map", [(Pattern(3000, 7), true), (Pattern(500, 11), false), ([], false), (Pattern(2000, 3), true)]));
+        using var archive = ArcReader.Open(path);
+        using var stream = archive.OpenRead(archive.Entries[0]);
+        using var copy = new MemoryStream();
+
+        Assert.Equal(5500, stream.Length);
+        stream.CopyTo(copy, bufferSize);
+
+        Assert.Equal(archive.ReadFile(archive.Entries[0]), copy.ToArray());
+        Assert.Equal(5500, stream.Position);
+    }
+
+    [Fact]
+    public void Arc_StreamsAFileStoredInOnePiece()
+    {
+        var contents = Pattern(3000, 7);
+        var path = WriteArc([("a.map", [(contents, false)])], storedWhole: true);
+        using var archive = ArcReader.Open(path);
+        using var stream = archive.OpenRead(archive.Entries[0]);
+        using var copy = new MemoryStream();
+
+        stream.CopyTo(copy, 64);
+
+        Assert.Equal(contents, copy.ToArray());
+    }
+
+    [Fact]
+    public void Arc_RefusesToReadAFileLargerThanAnArrayAtOnce()
+    {
+        var path = WriteArc(("a.map", [(Pattern(3000, 7), true)]));
+        var bytes = File.ReadAllBytes(path);
+        var partTable = BinaryPrimitives.ReadInt32LittleEndian(bytes.AsSpan(24));
+        BinaryPrimitives.WriteUInt32LittleEndian(bytes.AsSpan(partTable + 8), 3_000_000_000);
+        File.WriteAllBytes(path, bytes);
+
+        using var archive = ArcReader.Open(path);
+
+        var error = Assert.Throws<InvalidDataException>(() => archive.ReadFile(archive.Entries[0]));
+        Assert.Contains("too large", error.Message);
+    }
+
     /// <summary>Bytes in runs of <paramref name="step"/>: they compress well.</summary>
     private static byte[] Pattern(int length, int step)
     {
