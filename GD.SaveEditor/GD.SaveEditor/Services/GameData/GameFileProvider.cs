@@ -17,12 +17,12 @@ public enum GameFileOrigin
     /// <summary>Read from the Grim Dawn installation folder.</summary>
     GameFolder,
 
-    /// <summary>Downloaded in an earlier run (neither GrimTools nor the game folder had it now).</summary>
+    /// <summary>Downloaded in an earlier run (neither the game folder nor GrimTools had it now).</summary>
     EarlierDownload
 }
 
 /// <summary>A game file ready to be read, with where it came from.</summary>
-/// <param name="FailureReason">Why it could not be downloaded, when it was taken from elsewhere.</param>
+/// <param name="FailureReason">Why it could not be downloaded, when it was taken from an earlier download.</param>
 public sealed record ProvidedGameFile(GameFile File, string LocalPath, GameFileOrigin Origin, string? FailureReason);
 
 /// <summary>Gets the game files the database is built from.</summary>
@@ -32,8 +32,9 @@ public interface IGameFileProvider
     Uri DownloadBaseAddress { get; }
 
     /// <summary>
-    /// Downloads <paramref name="file"/> from GrimTools. When that fails (or the response is not a game file), it is
-    /// read from the Grim Dawn game folder, and as a last resort from an earlier download.
+    /// Finds <paramref name="file"/> in the Grim Dawn game folder, without any request: it is the installed version of
+    /// the game and there is nothing to download. Only a file that is not there is asked from GrimTools, and as a last
+    /// resort taken from an earlier download.
     /// </summary>
     /// <param name="progress">Download progress (0..1) and a short detail text.</param>
     /// <returns>The file, or <c>null</c> with <paramref name="failureReason"/> set when it is not available anywhere.</returns>
@@ -43,9 +44,29 @@ public interface IGameFileProvider
         CancellationToken cancellationToken);
 }
 
-public sealed class GameFileProvider(ISettingsService settingsService) : IGameFileProvider
+public sealed class GameFileProvider : IGameFileProvider
 {
-    private static readonly HttpClient Http = CreateHttpClient();
+    private static readonly Lazy<HttpClient> SharedHttp = new(() => CreateHttpClient());
+
+    private readonly ISettingsService _settingsService;
+    private readonly Lazy<HttpClient> _http;
+    private readonly string _downloadDirectory;
+    private readonly Func<string?> _findGameFolder;
+
+    public GameFileProvider(ISettingsService settingsService)
+        : this(settingsService, SharedHttp, GameDataPaths.GameFilesDirectory, GrimDawnPaths.FindGameFolder)
+    {
+    }
+
+    /// <param name="findGameFolder">Finds the installation when the settings have no valid game folder.</param>
+    internal GameFileProvider(
+        ISettingsService settingsService, Lazy<HttpClient> http, string downloadDirectory, Func<string?> findGameFolder)
+    {
+        _settingsService = settingsService;
+        _http = http;
+        _downloadDirectory = downloadDirectory;
+        _findGameFolder = findGameFolder;
+    }
 
     public Uri DownloadBaseAddress { get; } = new("https://www.grimtools.com/db/");
 
@@ -54,28 +75,28 @@ public sealed class GameFileProvider(ISettingsService settingsService) : IGameFi
         IProgress<(double Fraction, string Detail)>? progress,
         CancellationToken cancellationToken)
     {
-        var cachePath = Path.Combine(GameDataPaths.GameFilesDirectory, ToLocalPath(file.RelativePath));
+        var cachePath = Path.Combine(_downloadDirectory, ToLocalPath(file.RelativePath));
 
-        // 1. GrimTools (not for the files only read from the installation)
-        var downloadFailure = file.GameFolderOnly
-            ? $"{file.FileName} is only read from the game folder"
-            : await TryDownloadAsync(file, cachePath, progress, cancellationToken);
-        if (downloadFailure is null)
-            return (new ProvidedGameFile(file, cachePath, GameFileOrigin.Downloaded, null), null);
-
-        // 2. Grim Dawn installation folder
-        var gameFolder = settingsService.Current.GameFolderPath is { } configured && GrimDawnPaths.IsGameFolder(configured)
+        // 1. Grim Dawn installation folder
+        var gameFolder = _settingsService.Current.GameFolderPath is { } configured && GrimDawnPaths.IsGameFolder(configured)
             ? configured.Trim()
-            : GrimDawnPaths.FindGameFolder();
+            : _findGameFolder();
         if (gameFolder is not null)
         {
             var installed = Path.Combine(gameFolder, ToLocalPath(file.RelativePath));
             if (File.Exists(installed) && IsValid(file, installed))
             {
                 progress?.Report((1, $"Using {installed}"));
-                return (new ProvidedGameFile(file, installed, GameFileOrigin.GameFolder, downloadFailure), null);
+                return (new ProvidedGameFile(file, installed, GameFileOrigin.GameFolder, null), null);
             }
         }
+
+        // 2. GrimTools (not for the files only read from the installation)
+        var downloadFailure = file.GameFolderOnly
+            ? $"{file.FileName} is only read from the game folder"
+            : await TryDownloadAsync(file, cachePath, progress, cancellationToken);
+        if (downloadFailure is null)
+            return (new ProvidedGameFile(file, cachePath, GameFileOrigin.Downloaded, null), null);
 
         // 3. An earlier download
         if (!file.GameFolderOnly && File.Exists(cachePath) && IsValid(file, cachePath))
@@ -103,7 +124,7 @@ public sealed class GameFileProvider(ISettingsService settingsService) : IGameFi
 
         try
         {
-            using var response = await Http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+            using var response = await _http.Value.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
             if (!response.IsSuccessStatusCode)
                 return $"GrimTools answered {(int)response.StatusCode} {response.ReasonPhrase} for {url}";
 

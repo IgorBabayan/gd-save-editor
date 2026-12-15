@@ -13,7 +13,7 @@ public partial class SettingsWindow : Window
     public SettingsWindow()
     {
         InitializeComponent();
-        WindowHelper.UseCustomChrome(this);
+        WindowHelper.UseCustomChrome(this, TitleBar);
     }
 
     public SettingsWindow(SettingsViewModel viewModel) : this()

@@ -17,7 +17,7 @@ public partial class DatabaseGeneratorWindow : Window
     public DatabaseGeneratorWindow()
     {
         InitializeComponent();
-        WindowHelper.UseCustomChrome(this);
+        WindowHelper.UseCustomChrome(this, TitleBar);
     }
 
     public DatabaseGeneratorWindow(DatabaseGeneratorViewModel viewModel) : this()

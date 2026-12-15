@@ -15,7 +15,7 @@ public partial class ConfirmationWindow : Window
     public ConfirmationWindow(string title, string message)
     {
         InitializeComponent();
-        WindowHelper.UseCustomChrome(this);
+        WindowHelper.UseCustomChrome(this, TitleBar);
         Title = title;
         MessageText.Text = message;
         // The default button takes the keyboard, so Enter answers Yes and Esc answers No right away.

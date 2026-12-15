@@ -1,8 +1,8 @@
 namespace GD.SaveEditor.Services.GameData;
 
 /// <summary>
-/// Generates or updates <c>%APPDATA%\GD.SaveEditor\database.db</c>: gets the game files (GrimTools, else the game
-/// folder), reads them and applies a migration holding only what the database does not have yet.
+/// Generates or updates <c>%APPDATA%\GD.SaveEditor\database.db</c>: gets the game files (the game folder, else
+/// GrimTools), reads them and applies a migration holding only what the database does not have yet.
 /// </summary>
 public interface IDatabaseGenerator
 {

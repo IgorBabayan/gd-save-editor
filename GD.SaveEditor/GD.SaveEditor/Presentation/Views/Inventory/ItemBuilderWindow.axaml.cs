@@ -16,7 +16,7 @@ public partial class ItemBuilderWindow : Window
     public ItemBuilderWindow()
     {
         InitializeComponent();
-        WindowHelper.UseCustomChrome(this);
+        WindowHelper.UseCustomChrome(this, TitleBar, userResizable: true);
     }
 
     public ItemBuilderWindow(ItemBuilderViewModel viewModel) : this()

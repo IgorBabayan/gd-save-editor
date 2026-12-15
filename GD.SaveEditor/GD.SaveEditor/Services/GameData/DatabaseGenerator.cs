@@ -14,7 +14,7 @@ namespace GD.SaveEditor.Services.GameData;
 /// <summary>
 /// Builds <c>database.db</c> from the game files:
 /// <list type="number">
-/// <item>gets every <see cref="GameFile"/> (GrimTools download, else the game folder);</item>
+/// <item>gets every <see cref="GameFile"/> (the game folder, else a GrimTools download);</item>
 /// <item>stops early when they are the same files the database was built from;</item>
 /// <item>reads the item records of the .arz databases, the texts of <c>Text_EN.arc</c>, the file list of <c>Items.arc</c>
 /// and the rift gates (waypoints) of the world maps in the <c>Levels.arc</c> archives of the game folder;</item>
@@ -56,7 +56,7 @@ public sealed class DatabaseGenerator(IGameFileProvider fileProvider, IGameDatab
                     if (file.IsRequired)
                         return run.Fail($"{file.FileName} is required but not available: {failure}.");
 
-                    run.Log(DatabaseGeneratorMessageLevel.Warning, $"{file.FileName} ({file.Description}) skipped: {failure}.");
+                    run.Log(DatabaseGeneratorMessageLevel.Warning, $"{file.RelativePath} ({file.Description}) skipped: {failure}.");
                     continue;
                 }
 
@@ -67,10 +67,8 @@ public sealed class DatabaseGenerator(IGameFileProvider fileProvider, IGameDatab
                     _ => $"From an earlier download: {provided.LocalPath}"
                 });
 
-                if (provided.Origin == GameFileOrigin.GameFolder && !file.GameFolderOnly)
-                    run.Log(DatabaseGeneratorMessageLevel.Info, $"{file.FileName}: {provided.FailureReason}; used the game folder instead.");
-                else if (provided.Origin == GameFileOrigin.EarlierDownload)
-                    run.Log(DatabaseGeneratorMessageLevel.Warning, $"{file.FileName}: {provided.FailureReason}; used an earlier download.");
+                if (provided.Origin == GameFileOrigin.EarlierDownload)
+                    run.Log(DatabaseGeneratorMessageLevel.Warning, $"{file.RelativePath}: {provided.FailureReason}; used an earlier download.");
 
                 files.Add(provided);
             }
@@ -280,7 +278,10 @@ public sealed class DatabaseGenerator(IGameFileProvider fileProvider, IGameDatab
             step.Report((0, "world001.map"));
             try
             {
-                var found = WorldRiftGateReader.Read(file.LocalPath);
+                var found = WorldRiftGateReader.Read(
+                    file.LocalPath,
+                    new InlineProgress<double>(f => step.Report((f, $"world001.map: {f:P0} searched"))),
+                    cancellationToken);
                 var added = 0;
                 for (var i = 0; i < found.Count; i++)
                 {
