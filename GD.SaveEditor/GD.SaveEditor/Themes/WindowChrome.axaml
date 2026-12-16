@@ -1,7 +1,7 @@
 <!--
     Title bar buttons of the custom window chrome. Colors live in Themes/Colors/*.axaml and are swapped at runtime by
     IThemeService, so every brush here is referenced with DynamicResource. Caption glyphs are Material icons, so they
-    look the same on Windows, Linux and macOS.
+    look the same on Windows and Linux.
 -->
 <ResourceDictionary xmlns="https://github.com/avaloniaui"
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">

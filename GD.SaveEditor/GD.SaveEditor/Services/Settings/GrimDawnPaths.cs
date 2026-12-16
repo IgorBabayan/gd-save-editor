@@ -49,15 +49,18 @@ public static partial class GrimDawnPaths
 
     /// <summary><c>save\main</c> inside the Proton prefix of Grim Dawn in every Steam library.</summary>
     private static IEnumerable<string> GetProtonSaveFolders() =>
-        GetUnixSteamFolders()
+        GetLinuxSteamFolders()
             .SelectMany(GetSteamLibraries)
             .Select(library => Path.Combine(library, "steamapps", "compatdata", SteamAppId, "pfx", "drive_c", "users",
                 "steamuser", "Documents", "My Games", "Grim Dawn", "save", "main"));
 
-    /// <summary>Where Steam lives on Linux (native and Flatpak) and macOS.</summary>
-    private static IEnumerable<string> GetUnixSteamFolders()
+    /// <summary>Where Steam lives on Linux (native and Flatpak).</summary>
+    private static IEnumerable<string> GetLinuxSteamFolders() =>
+        GetLinuxSteamFolders(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile));
+
+    /// <summary>The Steam folders that exist under <paramref name="home"/>.</summary>
+    internal static IEnumerable<string> GetLinuxSteamFolders(string home)
     {
-        var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
         if (string.IsNullOrEmpty(home))
             return [];
 
@@ -65,8 +68,7 @@ public static partial class GrimDawnPaths
             {
                 Path.Combine(home, ".steam", "steam"),
                 Path.Combine(home, ".local", "share", "Steam"),
-                Path.Combine(home, ".var", "app", "com.valvesoftware.Steam", ".local", "share", "Steam"),
-                Path.Combine(home, "Library", "Application Support", "Steam")
+                Path.Combine(home, ".var", "app", "com.valvesoftware.Steam", ".local", "share", "Steam")
             }
             .Where(Directory.Exists);
     }
@@ -88,7 +90,7 @@ public static partial class GrimDawnPaths
         if (!OperatingSystem.IsWindows())
         {
             // Steam Play / Proton installs the Windows version into a regular Steam library.
-            foreach (var library in GetUnixSteamFolders().SelectMany(GetSteamLibraries))
+            foreach (var library in GetLinuxSteamFolders().SelectMany(GetSteamLibraries))
                 yield return Path.Combine(library, "steamapps", "common", "Grim Dawn");
             yield break;
         }
