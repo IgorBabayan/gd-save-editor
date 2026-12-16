@@ -1,6 +1,6 @@
 namespace GD.SaveEditor.Services.Desktop;
 
-/// <summary>Windows and macOS: the installer / the .app bundle already integrate the editor with the system.</summary>
+/// <summary>Windows: the installer already integrates the editor with the system.</summary>
 public sealed class NullDesktopEntryService : IDesktopEntryService
 {
     public bool IsSupported => false;

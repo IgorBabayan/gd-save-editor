@@ -37,8 +37,8 @@ internal static class WindowHelper
     }
 
     /// <summary>
-    /// The windows draw their own title bar (<paramref name="titleBar"/>). Windows and macOS extend the client area over
-    /// the native one; Linux removes the system frame (<see cref="LinuxWindowChrome"/>). Where neither is possible,
+    /// The windows draw their own title bar (<paramref name="titleBar"/>). Windows extends the client area over the
+    /// native one; Linux removes the system frame (<see cref="LinuxWindowChrome"/>). Where neither is possible,
     /// <paramref name="window"/> gets the system's full decorations back once it is open, and the app-drawn caption
     /// buttons (<paramref name="captionButtons"/>) are hidden, so the window can always be moved and closed.
     /// </summary>

@@ -1,8 +1,8 @@
 # Grim Dawn Save Editor
 
-**A free, open-source, cross-platform graphical save editor for Grim Dawn offline characters. Built with C#, .NET and Avalonia UI for Windows, Linux and macOS.**
+**A free, open-source, cross-platform graphical save editor for Grim Dawn offline characters. Built with C#, .NET and Avalonia UI for Windows and Linux.**
 
-[![Platforms](https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20%7C%20macOS-blue)](https://github.com/IgorBabayan/gd-save-editor/releases) [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE) [![Avalonia](https://img.shields.io/badge/UI-Avalonia-purple)](https://avaloniaui.net/) [![Release](https://img.shields.io/github/v/release/IgorBabayan/gd-save-editor)](https://github.com/IgorBabayan/gd-save-editor/releases/latest)
+[![Platforms](https://img.shields.io/badge/platform-Windows%20%7C%20Linux-blue)](https://github.com/IgorBabayan/gd-save-editor/releases) [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE) [![Avalonia](https://img.shields.io/badge/UI-Avalonia-purple)](https://avaloniaui.net/) [![Release](https://img.shields.io/github/v/release/IgorBabayan/gd-save-editor)](https://github.com/IgorBabayan/gd-save-editor/releases/latest)
 
 [Official website](https://igorbabayan.github.io/gd-save-editor/) · [Download](https://github.com/IgorBabayan/gd-save-editor/releases/latest) · [Download via GameDock](https://github.com/IgorBabayan/game-dock) · [Report an issue](https://github.com/IgorBabayan/gd-save-editor/issues)
 
@@ -67,7 +67,7 @@ Use [GameDock](https://github.com/IgorBabayan/game-dock), the companion launcher
 
 ## Supported platforms
 
-The Avalonia-based application targets Windows, Linux and macOS. Published packages and architectures may vary by release. Grim Dawn itself is a separate application; Linux and macOS players may use compatibility layers to run the game.
+The Avalonia-based application targets Windows and Linux. Published packages and architectures may vary by release. Grim Dawn itself is a separate application; Linux players may use compatibility layers to run the game.
 
 ## Getting started
 1. Exit Grim Dawn and back up your saves.
@@ -80,7 +80,7 @@ The Avalonia-based application targets Windows, Linux and macOS. Published packa
 
 Typical Windows local save directory: `%USERPROFILE%\Documents\My Games\Grim Dawn\save`.
 
-Steam Cloud saves may be under `Steam/userdata/<Steam user ID>/219990/remote/save`. On Linux with Proton, local Windows-style saves may be inside the game's `steamapps/compatdata/219990/pfx` prefix. Paths vary by Steam library and compatibility setup. On macOS, locate the save directory in your game environment and select it manually.
+Steam Cloud saves may be under `Steam/userdata/<Steam user ID>/219990/remote/save`. On Linux with Proton, local Windows-style saves may be inside the game's `steamapps/compatdata/219990/pfx` prefix. Paths vary by Steam library and compatibility setup.
 
 | File | Contents |
 |---|---|
@@ -112,7 +112,7 @@ Consult project files and release workflows for platform-specific packaging requ
 
 **Can I edit items and character points?** Yes, the editor supports character attributes, available points, inventory and supported item properties.
 
-**Does it run on Linux?** The Avalonia application targets Linux as well as Windows and macOS. Check Releases for available packages.
+**Does it run on Linux?** The Avalonia application targets Linux as well as Windows. Check Releases for available packages.
 
 **Can I edit while the game is running?** No. Exit the game first to avoid it overwriting your changes.
 

@@ -78,8 +78,19 @@ public sealed partial class ReleaseWorkflowTests
         Assert.Contains("${{ secrets.UPDATE_SIGNING_KEY }}", version);
         Assert.Contains("${{ secrets.UPDATE_PUBLIC_KEY || vars.UPDATE_PUBLIC_KEY }}", version);
         Assert.Contains("cmp -s", version);
-        foreach (var build in new[] { "windows", "unix" })
+        foreach (var build in new[] { "windows", "linux" })
             Assert.True(DependsOn(jobs, build, "version", []), $"Job '{build}' can start before the keys are checked.");
+    }
+
+    [Fact]
+    public void Release_IsBuiltForWindowsAndLinuxOnly()
+    {
+        var jobs = ParseJobs(Workflow.Value);
+
+        Assert.Equal(["version", "windows", "linux"], jobs["release"].Needs);
+        Assert.Contains("RUNTIME: win-x64", jobs["windows"].Body);
+        Assert.Contains("RUNTIME: linux-x64", jobs["linux"].Body);
+        Assert.DoesNotMatch(@"(?i)macos|\bosx", Workflow.Value);
     }
 
     [Theory]
@@ -95,7 +106,7 @@ public sealed partial class ReleaseWorkflowTests
 
     [Theory]
     [InlineData("windows")]
-    [InlineData("unix")]
+    [InlineData("linux")]
     public void BuildJobs_EmbedTheUpdatePublicKeyBeforePublishing(string job)
     {
         var body = ParseJobs(Workflow.Value)[job].Body;

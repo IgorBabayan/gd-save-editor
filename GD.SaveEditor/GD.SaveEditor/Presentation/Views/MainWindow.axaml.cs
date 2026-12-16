@@ -24,8 +24,8 @@ public partial class MainWindow : Window
         InitializeComponent();
         WindowHelper.UseCustomChrome(this, TitleBar, CaptionButtons);
 
-        // The window sizes itself to its content and the user cannot resize it. X11 window managers (and macOS) keep a
-        // non-resizable window at the size it was first shown with, so there it stays resizable to be able to grow.
+        // The window sizes itself to its content and the user cannot resize it. X11 window managers keep a
+        // non-resizable window at the size it was first shown with, so on Linux it stays resizable to be able to grow.
         CanResize = !OperatingSystem.IsWindows();
     }
 

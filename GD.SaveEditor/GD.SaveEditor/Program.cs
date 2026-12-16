@@ -6,8 +6,8 @@ namespace GD.SaveEditor;
 internal static class Program
 {
     /// <summary>
-    /// Entry point. Nothing here may touch Avalonia before <see cref="AppBuilder"/> is set up: the platform (Win32, X11,
-    /// macOS) is picked by <see cref="AppBuilderDesktopExtensions.UsePlatformDetect"/>.
+    /// Entry point. Nothing here may touch Avalonia before <see cref="AppBuilder"/> is set up: the platform (Win32 or
+    /// X11) is picked by <see cref="AppBuilderDesktopExtensions.UsePlatformDetect"/>.
     /// </summary>
     [STAThread]
     public static int Main(string[] args)

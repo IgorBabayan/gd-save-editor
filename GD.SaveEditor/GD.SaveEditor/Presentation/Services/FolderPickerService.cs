@@ -3,7 +3,7 @@ using Avalonia.Platform.Storage;
 
 namespace GD.SaveEditor.Presentation.Services;
 
-/// <summary>The platform's folder dialog (Windows, the XDG portal / GTK on Linux, NSOpenPanel on macOS).</summary>
+/// <summary>The platform's folder dialog (Windows, the XDG portal / GTK on Linux).</summary>
 public sealed class FolderPickerService : IFolderPickerService
 {
     public string? PickFolder(string title, string? initialDirectory = null)
