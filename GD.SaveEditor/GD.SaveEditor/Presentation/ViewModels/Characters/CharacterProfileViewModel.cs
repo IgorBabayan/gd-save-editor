@@ -7,8 +7,17 @@ namespace GD.SaveEditor.Presentation.ViewModels.Characters;
 /// <summary>An attribute or counter shown beside the equipment, e.g. "Base health 1,250".</summary>
 public sealed record CharacterStatLine(string Label, string Value);
 
+/// <summary>
+/// The text of a <see cref="ChoiceOption{T}"/>, whatever its value type: XAML cannot name a generic type, and the views
+/// bind to this instead of looking <c>Label</c> up by reflection (which Native AOT cannot do).
+/// </summary>
+public interface IChoiceOption
+{
+    string Label { get; }
+}
+
 /// <summary>One choice of a pill selector (sex, difficulty).</summary>
-public sealed record ChoiceOption<T>(string Label, T Value);
+public sealed record ChoiceOption<T>(string Label, T Value) : IChoiceOption;
 
 /// <summary>
 /// Character panel of the "Character" tab, beside the equipment: name, sex, unlocked difficulty, Crucible tributes,

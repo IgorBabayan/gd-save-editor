@@ -1,15 +1,12 @@
 using Avalonia;
 using Avalonia.Controls;
-using Avalonia.Markup.Xaml;
 using Avalonia.Styling;
+using GD.SaveEditor.Themes.Colors;
 
 namespace GD.SaveEditor.Services.Theming;
 
 public sealed class ThemeService : IThemeService
 {
-    /// <summary>Folder (inside the assembly) that holds one palette dictionary per theme.</summary>
-    private const string PaletteFolder = "avares://GD.SaveEditor/Themes/Colors/";
-
     private readonly Dictionary<AppTheme, IResourceDictionary> _cache = new();
 
     /// <summary>The palette currently merged into the application resources.</summary>
@@ -48,10 +45,23 @@ public sealed class ThemeService : IThemeService
     {
         if (!_cache.TryGetValue(theme, out var palette))
         {
-            palette = (IResourceDictionary)AvaloniaXamlLoader.Load(new Uri($"{PaletteFolder}{theme}.axaml"));
+            palette = CreatePalette(theme);
             _cache[theme] = palette;
         }
 
         return palette;
     }
+
+    /// <summary>
+    /// A new instance of the palette of <paramref name="theme"/>. The palettes are compiled classes
+    /// (<c>Themes/Colors/Palettes.cs</c>): loading their XAML by URI at run time needs reflection, which Native AOT
+    /// does not have.
+    /// </summary>
+    internal static ResourceDictionary CreatePalette(AppTheme theme) => theme switch
+    {
+        AppTheme.DefaultLight => new DefaultLightPalette(),
+        AppTheme.DefaultNight => new DefaultNightPalette(),
+        AppTheme.NightOwl => new NightOwlPalette(),
+        _ => throw new ArgumentOutOfRangeException(nameof(theme), theme, "The theme has no palette.")
+    };
 }

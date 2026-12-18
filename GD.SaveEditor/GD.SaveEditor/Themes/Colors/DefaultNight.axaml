@@ -1,6 +1,7 @@
 <!-- "Default night" color palette. Every theme must define the same set of keys. -->
 <ResourceDictionary xmlns="https://github.com/avaloniaui"
-                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    x:Class="GD.SaveEditor.Themes.Colors.DefaultNightPalette">
 
     <SolidColorBrush x:Key="TitleBarBackgroundBrush"         Color="#1F1F1F" />
     <SolidColorBrush x:Key="TitleBarInactiveForegroundBrush" Color="#7A7A7A" />
