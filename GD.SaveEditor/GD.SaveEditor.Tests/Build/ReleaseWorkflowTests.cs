@@ -119,6 +119,38 @@ public sealed partial class ReleaseWorkflowTests
         Assert.Contains("UPDATE_PUBLIC_KEY_FILE", body);
     }
 
+    [Theory]
+    [InlineData("windows")]
+    [InlineData("linux")]
+    public void BuildJobs_PublishNativeAot_AndCheckTheResult(string job)
+    {
+        var body = ParseJobs(Workflow.Value)[job].Body;
+        var publish = body.IndexOf("dotnet publish", StringComparison.Ordinal);
+        var check = body.IndexOf("- name: Check the native build", StringComparison.Ordinal);
+        var upload = body.IndexOf("actions/upload-artifact", StringComparison.Ordinal);
+
+        Assert.Contains("-p:PublishAot=true", body);
+        Assert.DoesNotContain("PublishAot=false", body);
+        // A JIT publish has GD.SaveEditor.dll next to the executable; the job must fail on it, not ship it.
+        Assert.True(check > publish, $"Job '{job}' does not check the published files.");
+        Assert.True(check < upload, $"Job '{job}' uploads the build before checking it.");
+        Assert.Contains("this is not a Native AOT build", body);
+        // Symbols of the native code stay out of the installer and the archive.
+        Assert.Contains("*.pdb", body);
+        Assert.Contains("*.dbg", body);
+    }
+
+    [Fact]
+    public void LinuxJob_InstallsTheNativeToolchainBeforePublishing()
+    {
+        var body = ParseJobs(Workflow.Value)["linux"].Body;
+        var toolchain = body.IndexOf("- name: Install the native toolchain", StringComparison.Ordinal);
+
+        Assert.True(toolchain >= 0, "The linux job does not install the linker of the Native AOT compiler.");
+        Assert.True(toolchain < body.IndexOf("dotnet publish", StringComparison.Ordinal));
+        Assert.Matches(@"apt-get install [^\n]*\bclang\b[^\n]*\bzlib1g-dev\b", body);
+    }
+
     [Fact]
     public void UpdatePublicKeyFile_IsTheOneTheProjectEmbeds()
     {

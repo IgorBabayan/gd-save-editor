@@ -3,7 +3,7 @@ using System.Text.Json.Serialization;
 namespace GD.SaveEditor.Services.Notifications;
 
 /// <summary>A single entry of the notification center.</summary>
-public sealed partial class Notification : ObservableObject
+public sealed class Notification : ObservableObject
 {
     [JsonConstructor]
     public Notification(Guid id, string title, string? message, NotificationSeverity severity, DateTimeOffset createdAt, bool isRead)
@@ -32,14 +32,26 @@ public sealed partial class Notification : ObservableObject
 
     public NotificationSeverity Severity { get; }
 
+    // CreatedAt and IsRead are written by hand: the JSON source generator does not see the properties that
+    // [ObservableProperty] generates, so they would be missing from notifications.json.
+
     /// <summary>When the notification was raised (or last repeated, see <see cref="INotificationService.Notify"/>).</summary>
-    [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(CreatedAtLocal))]
-    private DateTimeOffset _createdAt;
+    public DateTimeOffset CreatedAt
+    {
+        get;
+        set
+        {
+            if (SetProperty(ref field, value))
+                OnPropertyChanged(nameof(CreatedAtLocal));
+        }
+    }
 
     [JsonIgnore]
     public DateTime CreatedAtLocal => CreatedAt.LocalDateTime;
 
-    [ObservableProperty]
-    private bool _isRead;
+    public bool IsRead
+    {
+        get;
+        set => SetProperty(ref field, value);
+    }
 }

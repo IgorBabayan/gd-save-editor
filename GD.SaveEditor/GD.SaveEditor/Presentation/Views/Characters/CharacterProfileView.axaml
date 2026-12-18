@@ -163,7 +163,7 @@
                          AutomationProperties.Name="Sex"
                          ItemsSource="{Binding SexOptions}"
                          SelectedItem="{Binding SelectedSex}"
-                         DisplayMemberBinding="{ReflectionBinding Label}"
+                         DisplayMemberBinding="{Binding Label, x:DataType=charactersVm:IChoiceOption}"
                          IsEnabled="{Binding CanEditHeader}"
                          ToolTip.Tip="{Binding SexToolTip}"
                          ToolTip.ShowOnDisabled="True" />
@@ -181,7 +181,7 @@
                          AutomationProperties.Name="Unlocked difficulty"
                          ItemsSource="{Binding DifficultyOptions}"
                          SelectedItem="{Binding SelectedDifficulty}"
-                         DisplayMemberBinding="{ReflectionBinding Label}"
+                         DisplayMemberBinding="{Binding Label, x:DataType=charactersVm:IChoiceOption}"
                          IsEnabled="{Binding CanEditDifficulty}"
                          ToolTip.Tip="{Binding DifficultyToolTip}"
                          ToolTip.ShowOnDisabled="True" />

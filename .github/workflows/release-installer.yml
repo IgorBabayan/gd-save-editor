@@ -2,7 +2,8 @@ name: Release - Windows and Linux
 
 # Runs every time a pull request is MERGED into the `release` branch.
 # First runs every test (GD.SaveEditor.Tests); nothing is built or released unless all of them pass.
-# Then builds self-contained publishes for Windows (Inno Setup installer) and Linux (tar.gz, which keeps the execute bits)
+# Then builds Native AOT publishes (machine code, no .NET runtime and no JIT inside; PublishAot in GD.SaveEditor.csproj)
+# for Windows (Inno Setup installer) and Linux (tar.gz, which keeps the execute bits)
 # and publishes one GitHub Release (shown in the "Releases" panel of the repo page)
 # with all of them attached. The newest run is marked as "Latest".
 # Every release file is signed with the UPDATE_SIGNING_KEY secret (<file>.sig next to it), and every build embeds the
@@ -177,16 +178,26 @@ jobs:
       - name: Restore
         run: dotnet restore ${{ env.PROJECT }} -r ${{ env.RUNTIME }}
 
-      - name: Publish (self-contained)
+      - name: Publish (Native AOT)
         run: >
           dotnet publish ${{ env.PROJECT }}
           -c ${{ env.CONFIGURATION }}
           -r ${{ env.RUNTIME }}
-          --self-contained true
+          -p:PublishAot=true
           --no-restore
           -p:Version=${{ needs.version.outputs.version }}
           -p:DebugType=none
           -o publish
+
+      # A publish that silently fell back to the JIT would still "work": fail here instead of shipping it.
+      - name: Check the native build
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "publish\$env:APP_NAME.exe")) { Write-Error "publish\$env:APP_NAME.exe is missing."; exit 1 }
+          if (Test-Path "publish\$env:APP_NAME.dll") { Write-Error "publish\$env:APP_NAME.dll exists: this is not a Native AOT build."; exit 1 }
+          # Debug symbols of the native code are not shipped.
+          Get-ChildItem publish -Recurse -Include *.pdb, *.dbg | Remove-Item -Force
+          Get-ChildItem publish | Format-Table Name, Length
 
       - name: Install Inno Setup
         shell: pwsh
@@ -243,19 +254,35 @@ jobs:
           }
           [IO.File]::WriteAllText($env:UPDATE_PUBLIC_KEY_FILE, $env:UPDATE_PUBLIC_KEY.Trim() + "`n")
 
+      # The Native AOT compiler links with clang and needs the zlib headers (Windows runners ship MSVC already).
+      - name: Install the native toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends clang zlib1g-dev
+
       - name: Restore
         run: dotnet restore ${{ env.PROJECT }} -r ${{ env.RUNTIME }}
 
-      - name: Publish (self-contained)
+      - name: Publish (Native AOT)
         run: >
           dotnet publish ${{ env.PROJECT }}
           -c ${{ env.CONFIGURATION }}
           -r ${{ env.RUNTIME }}
-          --self-contained true
+          -p:PublishAot=true
           --no-restore
           -p:Version=${{ needs.version.outputs.version }}
           -p:DebugType=none
           -o publish
+
+      # A publish that silently fell back to the JIT would still "work": fail here instead of shipping it.
+      - name: Check the native build
+        run: |
+          set -euo pipefail
+          [ -f "publish/${APP_NAME}" ] || { echo "::error::publish/${APP_NAME} is missing."; exit 1; }
+          [ ! -e "publish/${APP_NAME}.dll" ] || { echo "::error::publish/${APP_NAME}.dll exists: this is not a Native AOT build."; exit 1; }
+          # Debug symbols of the native code are not shipped.
+          find publish -type f \( -name '*.pdb' -o -name '*.dbg' \) -delete
+          ls -l publish
 
       - name: Package
         run: |
